@@ -238,7 +238,13 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
                 comentarios = s.descripcion.trim() + if (s.observacionInicial.isNotBlank()) "\nObservación: ${s.observacionInicial.trim()}" else "",
                 sucursal = s.sucursal.trim()
             )
-            repository.insertarExamen(nuevaEntidad)
+            val examenId = repository.insertarExamen(nuevaEntidad)
+            com.example.oftapp.util.NotificationHelper.mostrarNotificacionExamen(
+                getApplication(),
+                "Nuevo examen oftalmológico",
+                "Se creó el examen ${nuevaEntidad.tipoExamen} para ${nuevaEntidad.pacienteNombre}",
+                examenId.toInt()
+            )
         }
 
         resetFormExamen()
@@ -298,6 +304,12 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
                     fechaResolucion = "Hoy"
                 )
                 repository.actualizarExamen(actualizado)
+                com.example.oftapp.util.NotificationHelper.mostrarNotificacionExamen(
+                    getApplication(),
+                    "Resultado actualizado",
+                    "Se publicó una observación para el examen $examenId",
+                    examenId
+                )
             }
         }
     }

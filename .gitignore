@@ -15,3 +15,8 @@ backend/target/
 backend/application-local.properties
 backend/server*.log
 .tools/
+
+# Release keystores and signing properties
+OFTAPP/keystore.properties
+*.jks
+*.keystore

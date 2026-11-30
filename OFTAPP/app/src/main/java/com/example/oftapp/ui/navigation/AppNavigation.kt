@@ -72,7 +72,7 @@ private val itemsMenu = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OftAppNavigation() {
+fun OftAppNavigation(examenIdInicial: Int = -1) {
     val context = LocalContext.current
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -313,6 +313,12 @@ fun OftAppNavigation() {
                     }
                 )
             }
+        }
+    }
+
+    LaunchedEffect(examenIdInicial) {
+        if (examenIdInicial > 0) {
+            navController.navigate(Routes.detalle(examenIdInicial))
         }
     }
 }

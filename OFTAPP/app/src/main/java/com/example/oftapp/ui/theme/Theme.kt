@@ -90,6 +90,7 @@ fun OFTAPPTheme(
     modoTema: String = "SISTEMA", // "SISTEMA", "CLARO", "OSCURO"
     altoContraste: Boolean = false,
     escalaBotones: Float = 1.0f,
+    escalaFuente: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
     val systemInDark = isSystemInDarkTheme()
@@ -108,7 +109,7 @@ fun OFTAPPTheme(
     val currentDensity = LocalDensity.current
     val scaledDensity = Density(
         density = currentDensity.density * escalaBotones,
-        fontScale = currentDensity.fontScale * escalaBotones
+        fontScale = currentDensity.fontScale * escalaFuente
     )
 
     CompositionLocalProvider(

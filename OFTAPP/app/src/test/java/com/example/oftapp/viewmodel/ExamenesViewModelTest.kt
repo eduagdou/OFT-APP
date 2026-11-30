@@ -38,6 +38,7 @@ class ExamenesViewModelTest {
     fun `validarFormularioConCamposValidos`() {
         val estadoValido = FormExamenState(
             pacienteNombre = "Camila Rojas",
+            pacienteRut = "16.666.666-6",
             tipoExamen = "Fondo de Ojo",
             ojoEvaluado = "Ambos Ojos (OU)",
             fecha = "12/11/2026",

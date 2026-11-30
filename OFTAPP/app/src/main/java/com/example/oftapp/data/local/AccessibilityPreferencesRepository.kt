@@ -18,7 +18,8 @@ data class AccessibilitySettings(
     val altoContraste: Boolean = false,
     val escalaBotones: Float = 1.0f, // 1.0f (Normal 100%), 1.15f (+15%), 1.25f (+25%), 1.35f (+35%)
     val controlesGrandes: Boolean = false,
-    val lecturaVozAutomatica: Boolean = false
+    val lecturaVozAutomatica: Boolean = false,
+    val escalaFuente: Float = 1.0f
 )
 
 class AccessibilityPreferencesRepository(private val context: Context) {
@@ -29,6 +30,7 @@ class AccessibilityPreferencesRepository(private val context: Context) {
         val ESCALA_BOTONES = floatPreferencesKey("escala_botones")
         val CONTROLES_GRANDES = booleanPreferencesKey("controles_grandes")
         val LECTURA_VOZ_AUTOMATICA = booleanPreferencesKey("lectura_voz_automatica")
+        val ESCALA_FUENTE = floatPreferencesKey("escala_fuente")
     }
 
     val accessibilitySettingsFlow: Flow<AccessibilitySettings> = context.dataStore.data.map { preferences ->
@@ -37,7 +39,8 @@ class AccessibilityPreferencesRepository(private val context: Context) {
             altoContraste = preferences[PreferenceKeys.ALTO_CONTRASTE] ?: false,
             escalaBotones = preferences[PreferenceKeys.ESCALA_BOTONES] ?: 1.0f,
             controlesGrandes = preferences[PreferenceKeys.CONTROLES_GRANDES] ?: false,
-            lecturaVozAutomatica = preferences[PreferenceKeys.LECTURA_VOZ_AUTOMATICA] ?: false
+            lecturaVozAutomatica = preferences[PreferenceKeys.LECTURA_VOZ_AUTOMATICA] ?: false,
+            escalaFuente = preferences[PreferenceKeys.ESCALA_FUENTE] ?: 1.0f
         )
     }
 
@@ -70,6 +73,12 @@ class AccessibilityPreferencesRepository(private val context: Context) {
     suspend fun setLecturaVozAutomatica(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[PreferenceKeys.LECTURA_VOZ_AUTOMATICA] = enabled
+        }
+    }
+
+    suspend fun setEscalaFuente(scale: Float) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferenceKeys.ESCALA_FUENTE] = scale
         }
     }
 }
