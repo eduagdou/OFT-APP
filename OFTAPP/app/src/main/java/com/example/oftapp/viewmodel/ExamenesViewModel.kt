@@ -11,10 +11,14 @@ import com.example.oftapp.model.DocumentoSimulado
 import com.example.oftapp.model.Examen
 import com.example.oftapp.model.Paciente
 import com.example.oftapp.model.Resultado
+import com.example.oftapp.util.FechaNacimientoUtils
+import com.example.oftapp.util.RutFormatter
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 data class FormExamenState(
@@ -27,7 +31,7 @@ data class FormExamenState(
     val ojoEvaluado: String = "Ambos Ojos (OU)",
     val fecha: String = "",
     val sucursal: String = "Sucursal Providencia",
-    val profesional: String = "TM. Andrea Morales",
+    val profesional: String = "",
     val estado: String = "Pendiente",
     val descripcion: String = "",
     val observacionInicial: String = "",
@@ -46,6 +50,7 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
     private val repository = AppRepository(db.pacienteDao(), db.usuarioDao(), db.examenDao(), db.documentoDao(), db.atencionDao())
 
     private val _listaPacientesState = MutableStateFlow<List<Paciente>>(emptyList())
+    val listaPacientesState: StateFlow<List<Paciente>> = _listaPacientesState.asStateFlow()
     val listaPacientes: List<Paciente> get() = _listaPacientesState.value
     val pacienteActual: Paciente? get() = _listaPacientesState.value.firstOrNull()
 
@@ -61,27 +66,52 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
     private val _documentosPacienteState = MutableStateFlow<List<DocumentoSimulado>>(emptyList())
     val documentosPacienteState: StateFlow<List<DocumentoSimulado>> = _documentosPacienteState.asStateFlow()
 
+    private val _documentosExamenState = MutableStateFlow<List<DocumentoSimulado>>(emptyList())
+    val documentosExamenState: StateFlow<List<DocumentoSimulado>> = _documentosExamenState.asStateFlow()
+    private var documentosExamenJob: Job? = null
+
     init {
         viewModelScope.launch {
-            repository.obtenerPacientes().collect { entities ->
-                if (entities.isNotEmpty()) {
-                    _listaPacientesState.value = entities.map { p ->
+            combine(repository.obtenerPacientes(), repository.obtenerUsuarios()) { pacientes, usuarios ->
+                val listaPacientes = pacientes.map { p ->
+                    Paciente(
+                        id = p.id.toInt(),
+                        nombre = "${p.nombre} ${p.apellidos}".trim(),
+                        rutFicticio = RutFormatter.formatear(p.rut),
+                        edad = FechaNacimientoUtils.edadEnAnios(p.fechaNacimiento) ?: 0,
+                        telefonoFicticio = p.telefono,
+                        antecedentes = p.prevision,
+                        correo = p.correo,
+                        fechaNacimiento = p.fechaNacimiento
+                    )
+                }
+                val correosPaciente = listaPacientes.mapNotNull { it.correo?.lowercase() }.toSet()
+                listaPacientes + usuarios
+                    .filter { it.rol == "PACIENTE" && it.correo.lowercase() !in correosPaciente }
+                    .map { u ->
                         Paciente(
-                            id = p.id.toInt(),
-                            nombre = "${p.nombre} ${p.apellidos}".trim(),
-                            rutFicticio = p.rut,
-                            edad = p.edad,
-                            telefonoFicticio = p.telefono,
-                            antecedentes = "${p.prevision} · ${p.correo}"
+                            id = u.id.toInt(),
+                            nombre = "${u.nombre} ${u.apellidos}".trim(),
+                            rutFicticio = RutFormatter.formatear(u.rut),
+                            edad = FechaNacimientoUtils.edadEnAnios(u.fechaNacimiento) ?: 0,
+                            telefonoFicticio = u.telefono,
+                            antecedentes = "",
+                            correo = u.correo,
+                            fechaNacimiento = u.fechaNacimiento
                         )
                     }
-                }
-            }
+            }.collect { _listaPacientesState.value = it }
         }
 
         viewModelScope.launch {
-            repository.obtenerExamenes().collect { entities ->
-                _examenes.value = entities.map { entity ->
+            combine(
+                repository.obtenerExamenes(),
+                repository.obtenerPacientes(),
+                repository.obtenerUsuarios()
+            ) { entities, pacientes, usuarios ->
+                val pacientePorId = pacientes.associateBy { it.id }
+                val usuarioPorId = usuarios.associateBy { it.id }
+                entities.map { entity ->
                     val resultado = if (!entity.comentarios.isNullOrBlank()) {
                         Resultado(
                             id = entity.id.toInt() * 10,
@@ -95,7 +125,11 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
                     Examen(
                         id = entity.id.toInt(),
                         pacienteId = entity.pacienteId.toInt(),
-                        pacienteNombre = entity.pacienteNombre,
+                        pacienteNombre = pacientePorId[entity.pacienteId]?.let {
+                            "${it.nombre} ${it.apellidos}".trim()
+                        } ?: usuarioPorId[entity.pacienteId]?.let {
+                            "${it.nombre} ${it.apellidos}".trim()
+                        } ?: entity.pacienteNombre,
                         atencionId = 1,
                         tipoExamen = entity.tipoExamen,
                         ojoEvaluado = entity.ojoEvaluado,
@@ -106,10 +140,11 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
                         estadoEntrega = if (entity.estado == "Realizado") "Disponible en portal" else "Pendiente de firma",
                         descripcion = entity.comentarios ?: "Examen clínico registrado",
                         resultado = resultado,
-                        documentos = emptyList()
+                        documentos = emptyList(),
+                        medicoId = entity.medicoId?.toInt()
                     )
                 }
-            }
+            }.collect { _examenes.value = it }
         }
     }
 
@@ -125,6 +160,26 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
                         fechaCarga = e.fechaCarga,
                         contenidoSimulado = e.contenidoSimulado ?: "Documento clínico adjunto",
                         uriPath = e.uriPath
+                    )
+                }
+            }
+        }
+    }
+
+    fun cargarDocumentosExamen(examenId: Long) {
+        documentosExamenJob?.cancel()
+        _documentosExamenState.value = emptyList()
+        documentosExamenJob = viewModelScope.launch {
+            repository.obtenerDocumentosPorExamenId(examenId)?.collect { entities ->
+                _documentosExamenState.value = entities.map { entity ->
+                    DocumentoSimulado(
+                        id = entity.id.toInt(),
+                        nombre = entity.nombreArchivo,
+                        tipo = entity.tipoArchivo,
+                        tamanio = entity.tamanio,
+                        fechaCarga = entity.fechaCarga,
+                        contenidoSimulado = entity.contenidoSimulado.orEmpty(),
+                        uriPath = entity.uriPath
                     )
                 }
             }
@@ -159,7 +214,20 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onPacienteNombreChange(valStr: String) = _formExamenState.update { it.copy(pacienteNombre = valStr, error = null) }
-    fun onPacienteRutChange(valStr: String) = _formExamenState.update { it.copy(pacienteRut = valStr, error = null) }
+    fun onPacienteRutChange(valStr: String) = _formExamenState.update {
+        it.copy(pacienteRut = RutFormatter.formatear(valStr), error = null)
+    }
+
+    fun seleccionarPaciente(paciente: Paciente) {
+        _formExamenState.update {
+            it.copy(
+                pacienteNombre = paciente.nombre,
+                pacienteRut = RutFormatter.formatear(paciente.rutFicticio),
+                pacienteCorreo = paciente.correo.orEmpty(),
+                error = null
+            )
+        }
+    }
 
     fun onPacienteCorreoChange(valStr: String) {
         val correoClean = valStr.trim().lowercase()
@@ -186,7 +254,7 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
                         estadoCorreoMsg = "✓ Cuenta registrada encontrada: $nombre (Datos autocompletados)",
                         correoExisteCuenta = true,
                         pacienteNombre = nombre,
-                        pacienteRut = if (rut.isNotBlank()) rut else it.pacienteRut,
+                        pacienteRut = if (rut.isNotBlank()) RutFormatter.formatear(rut) else it.pacienteRut,
                         sucursal = if (sucursal.isNotBlank()) sucursal else it.sucursal
                     )
                 }
@@ -213,14 +281,14 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
         _formExamenState.value = FormExamenState()
     }
 
-    fun crearExamen(): Boolean {
+    fun crearExamen(medicoId: Long? = null, profesionalActivo: String? = null): Boolean {
         val s = _formExamenState.value
         if (s.pacienteNombre.isBlank()) {
             _formExamenState.update { it.copy(error = "El paciente es obligatorio") }
             return false
         }
-        if (s.pacienteRut.isBlank()) {
-            _formExamenState.update { it.copy(error = "El RUT del paciente es obligatorio") }
+        if (!RutFormatter.esValidoSintacticamente(s.pacienteRut)) {
+            _formExamenState.update { it.copy(error = "Ingrese un RUT válido, por ejemplo 1.111.111-0") }
             return false
         }
         if (s.tipoExamen.isBlank()) {
@@ -245,16 +313,27 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
         }
 
         viewModelScope.launch {
-            val paciente = repository.obtenerPacientePorRut(s.pacienteRut)
-            if (paciente == null) {
+            val paciente = repository.obtenerPacientePorCorreo(s.pacienteCorreo.trim().lowercase())
+                ?: repository.obtenerPacientePorRut(s.pacienteRut)
+            val cuenta = s.pacienteCorreo.takeIf(String::isNotBlank)
+                ?.let { repository.obtenerUsuarioPorCorreo(it.trim().lowercase()) }
+            if (paciente == null && cuenta == null) {
                 _formExamenState.update { it.copy(error = "No existe un paciente registrado con ese RUT") }
                 return@launch
             }
 
+            val pacienteId = paciente?.id ?: cuenta?.id
+                ?: run {
+                    _formExamenState.update { it.copy(error = "No se pudo asociar el paciente a la cuenta") }
+                    return@launch
+                }
             val nuevaEntidad = ExamenEntity(
-                pacienteId = paciente.id,
-                pacienteNombre = "${paciente.nombre} ${paciente.apellidos}".trim(),
-                medicoNombre = s.profesional.trim(),
+                pacienteId = pacienteId,
+                pacienteNombre = paciente?.let { "${it.nombre} ${it.apellidos}".trim() }
+                    ?: cuenta?.let { "${it.nombre} ${it.apellidos}".trim() }
+                    ?: s.pacienteNombre.trim(),
+                medicoId = medicoId,
+                medicoNombre = profesionalActivo?.takeIf(String::isNotBlank)?.trim() ?: s.profesional.trim(),
                 tipoExamen = s.tipoExamen.trim(),
                 ojoEvaluado = s.ojoEvaluado.trim(),
                 fechaExamen = s.fecha.trim(),
@@ -296,37 +375,73 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun adjuntarDocumentoPdfReal(examenId: Int, nombreArchivo: String, tamanio: String, uriPath: String) {
-        val nuevoDocId = (System.currentTimeMillis() % 100000).toInt()
-        val nuevoDoc = DocumentoSimulado(
-            id = nuevoDocId,
-            nombre = nombreArchivo,
-            tipo = "PDF",
-            tamanio = tamanio,
-            fechaCarga = "Hoy",
-            contenidoSimulado = "Documento PDF real adjuntado y guardado en la base de datos",
-            uriPath = uriPath
-        )
-
-        _examenes.update { lista ->
-            lista.map { ex ->
-                if (ex.id == examenId) {
-                    ex.copy(documentos = ex.documentos + nuevoDoc)
-                } else ex
+    fun adjuntarDocumentoPdfReal(
+        examenId: Int,
+        nombreArchivo: String,
+        tamanio: String,
+        sourceFile: java.io.File,
+        onResult: (localSaved: Boolean, remoteSaved: Boolean, error: String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                val examenEntity = repository.obtenerExamenPorId(examenId.toLong())
+                    ?: error("No se encontró el examen al que se adjunta el PDF.")
+                val result = repository.subirPdfExamen(
+                    com.example.oftapp.data.local.entity.DocumentoEntity(
+                        examenId = examenId.toLong(),
+                        pacienteId = examenEntity.pacienteId,
+                        nombreArchivo = nombreArchivo,
+                        tipoArchivo = "PDF",
+                        tamanio = tamanio,
+                        fechaCarga = "Hoy",
+                        contenidoSimulado = "Documento PDF adjuntado al examen $examenId"
+                    ),
+                    sourceFile
+                )
+                onResult(result.localId != null, result.remoteSaved, result.error)
+            } catch (e: Exception) {
+                e.printStackTrace()
+                onResult(false, false, e.localizedMessage)
             }
         }
+    }
 
+    fun eliminarDocumento(
+        documentoId: Int,
+        onResult: (localDeleted: Boolean, remoteDeleted: Boolean, error: String?) -> Unit
+    ) {
         viewModelScope.launch {
-            val entidadDoc = com.example.oftapp.data.local.entity.DocumentoEntity(
-                examenId = examenId.toLong(),
-                nombreArchivo = nombreArchivo,
-                tipoArchivo = "PDF",
-                tamanio = tamanio,
-                fechaCarga = "Hoy",
-                contenidoSimulado = "Documento PDF real adjuntado a examen $examenId",
-                uriPath = uriPath
+            val documento = repository.obtenerDocumento(documentoId.toLong())
+            if (documento == null) {
+                onResult(false, false, "No se encontró el PDF asociado.")
+                return@launch
+            }
+            val result = repository.eliminarDocumento(documento)
+            onResult(result.localDeleted, result.remoteDeleted, result.error)
+        }
+    }
+
+    fun actualizarEstadoExamen(
+        examenId: Int,
+        nuevoEstado: String,
+        onResult: (localSaved: Boolean, remoteSaved: Boolean) -> Unit = { _, _ -> }
+    ) {
+        viewModelScope.launch {
+            val examen = repository.obtenerExamenPorId(examenId.toLong())
+            if (examen == null) {
+                onResult(false, false)
+                return@launch
+            }
+            val actualizado = examen.copy(
+                estado = nuevoEstado,
+                fechaResolucion = if (nuevoEstado == "Realizado") examen.fechaExamen else null
             )
-            repository.insertarDocumento(entidadDoc)
+            try {
+                onResult(true, repository.actualizarExamen(actualizado))
+            } catch (e: Exception) {
+                e.printStackTrace()
+                onResult(false, false)
+            }
         }
     }
 
@@ -381,9 +496,11 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
 
     fun obtenerExamen(id: Int): Examen? = _examenes.value.firstOrNull { it.id == id }
 
-    fun obtenerHistorialPaciente(pacienteNombre: String): List<Examen> {
-        return _examenes.value.filter {
-            it.pacienteNombre.equals(pacienteNombre, ignoreCase = true)
+    fun obtenerHistorialPaciente(pacienteNombre: String, pacienteId: Int? = null): List<Examen> {
+        return if (pacienteId != null) {
+            _examenes.value.filter { it.pacienteId == pacienteId }
+        } else {
+            _examenes.value.filter { it.pacienteNombre.equals(pacienteNombre, ignoreCase = true) }
         }
     }
 }

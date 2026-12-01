@@ -7,5 +7,8 @@ data class Usuario(
     val clave: String,
     val rol: Rol = Rol.PACIENTE,
     val sucursalDefault: String = "Centro Oftalmológico Central",
-    val fotoPerfilUri: String? = null
+    val fotoPerfilUri: String? = null,
+    val rut: String = "",
+    val fechaNacimiento: String? = null,
+    val edad: Int? = null
 )

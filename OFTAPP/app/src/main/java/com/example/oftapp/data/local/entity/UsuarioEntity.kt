@@ -16,5 +16,6 @@ data class UsuarioEntity(
     val clave: String,
     val rol: String, // "MEDICO_OFTALMOLOGO", "TECNOLOGO_MEDICO", "PERSONAL_ADMINISTRATIVO", "ADMINISTRADOR"
     val sucursal: String,
-    val fotoPerfilUri: String? = null
+    val fotoPerfilUri: String? = null,
+    val fechaNacimiento: String? = null
 )

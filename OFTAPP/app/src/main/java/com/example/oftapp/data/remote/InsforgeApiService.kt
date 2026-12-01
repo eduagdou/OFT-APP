@@ -9,6 +9,7 @@ import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -58,17 +59,35 @@ interface InsforgeApiService {
     @POST("api/database/records/pacientes")
     suspend fun crearPaciente(@Body paciente: JsonObject): Response<List<JsonObject>>
 
+    @retrofit2.http.PATCH("api/database/records/pacientes")
+    suspend fun actualizarPaciente(
+        @Query("correo") correoFilter: String,
+        @Body paciente: JsonObject
+    ): Response<List<JsonObject>>
+
     @GET("api/database/records/usuarios")
     suspend fun getUsuarios(@Query("limit") limit: Int = 1000): Response<List<JsonObject>>
 
     @POST("api/database/records/usuarios")
     suspend fun crearUsuario(@Body usuario: JsonObject): Response<List<JsonObject>>
 
+    @retrofit2.http.PATCH("api/database/records/usuarios")
+    suspend fun actualizarUsuario(
+        @Query("correo") correoFilter: String,
+        @Body usuario: JsonObject
+    ): Response<List<JsonObject>>
+
     @GET("api/database/records/atenciones")
     suspend fun getAtenciones(@Query("limit") limit: Int = 1000): Response<List<JsonObject>>
 
     @POST("api/database/records/atenciones")
     suspend fun crearAtencion(@Body atencion: JsonObject): Response<List<JsonObject>>
+
+    @retrofit2.http.PATCH("api/database/records/atenciones")
+    suspend fun actualizarAtencion(
+        @Query("id") idFilter: String,
+        @Body atencion: JsonObject
+    ): Response<List<JsonObject>>
 
     @GET("api/database/records/examenes")
     suspend fun getExamenes(@Query("limit") limit: Int = 1000): Response<List<JsonObject>>
@@ -87,6 +106,9 @@ interface InsforgeApiService {
 
     @POST("api/database/records/documentos_examen")
     suspend fun crearDocumento(@Body documento: JsonObject): Response<List<JsonObject>>
+
+    @DELETE("api/database/records/documentos_examen")
+    suspend fun eliminarDocumento(@Query("id") idFilter: String): Response<List<JsonObject>>
 
     @POST("api/database/records/sync_log")
     suspend fun crearSyncLog(@Body registro: JsonObject): Response<List<JsonObject>>
@@ -125,13 +147,27 @@ interface InsforgeApiService {
                 val request = chain.request().newBuilder()
                     .header("Authorization", "Bearer $token")
                     .header("x-api-key", API_KEY)
-                    .header("Content-Type", "application/json")
+                    .header("Accept-Charset", "UTF-8")
+                    .header("Content-Type", "application/json; charset=utf-8")
                     .build()
                 chain.proceed(request)
             }
 
             val client = OkHttpClient.Builder()
                 .addInterceptor(authInterceptor)
+                .addNetworkInterceptor { chain ->
+                    val response = chain.proceed(chain.request())
+                    val contentType = response.body?.contentType()
+                    if (contentType?.type == "application" &&
+                        contentType.subtype.contains("json", ignoreCase = true)
+                    ) {
+                        response.newBuilder()
+                            .header("Content-Type", "application/json; charset=utf-8")
+                            .build()
+                    } else {
+                        response
+                    }
+                }
                 .addInterceptor(logging)
                 .build()
 

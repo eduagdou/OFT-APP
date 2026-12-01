@@ -14,5 +14,6 @@ data class PacienteEntity(
     val prevision: String, // "Fonasa", "Isapre", "Particular"
     val telefono: String,
     val correo: String,
-    val clave: String
+    val clave: String,
+    val fechaNacimiento: String? = null
 )

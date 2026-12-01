@@ -1,11 +1,13 @@
 package com.example.oftapp.ui.screens
 
-import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.Base64
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -105,12 +107,18 @@ import com.example.oftapp.data.local.AccessibilitySettings
 import com.example.oftapp.model.Paciente
 import com.example.oftapp.model.Rol
 import com.example.oftapp.model.Usuario
+import com.example.oftapp.ui.components.FechaNacimientoField
 import com.example.oftapp.ui.components.PdfViewerDialog
 import com.example.oftapp.ui.theme.VerdeContenedor
 import com.example.oftapp.ui.theme.VerdeSecundario
+import com.example.oftapp.util.FechaNacimientoUtils
 import com.example.oftapp.util.TextToSpeechHelper
+import com.example.oftapp.util.RutFormatter
 import com.example.oftapp.viewmodel.ExamenesViewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 
@@ -121,13 +129,19 @@ fun rememberBitmapFromUri(uriString: String?): ImageBitmap? {
         if (uriString.isNullOrBlank()) null
         else {
             try {
-                val uri = Uri.parse(uriString)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val source = ImageDecoder.createSource(context.contentResolver, uri)
-                    ImageDecoder.decodeBitmap(source).asImageBitmap()
+                if (uriString.startsWith("data:image/")) {
+                    val encoded = uriString.substringAfter(',')
+                    val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
                 } else {
-                    @Suppress("DEPRECATION")
-                    MediaStore.Images.Media.getBitmap(context.contentResolver, uri).asImageBitmap()
+                    val uri = Uri.parse(uriString)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val source = ImageDecoder.createSource(context.contentResolver, uri)
+                        ImageDecoder.decodeBitmap(source).asImageBitmap()
+                    } else {
+                        @Suppress("DEPRECATION")
+                        MediaStore.Images.Media.getBitmap(context.contentResolver, uri).asImageBitmap()
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -137,6 +151,40 @@ fun rememberBitmapFromUri(uriString: String?): ImageBitmap? {
     }
 }
 
+private fun encodeProfilePhoto(context: android.content.Context, uri: Uri): String {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    val boundsStream = context.contentResolver.openInputStream(uri)
+        ?: error("No se pudo leer la imagen seleccionada.")
+    boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "La imagen seleccionada no es válida." }
+    val maxEdge = 640
+    var sampleSize = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > maxEdge * 2) {
+        sampleSize *= 2
+    }
+    val bitmap = BitmapFactory.Options().run {
+        inSampleSize = sampleSize
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, this) }
+    } ?: error("No se pudo decodificar la imagen seleccionada.")
+    val scale = minOf(1f, maxEdge.toFloat() / maxOf(bitmap.width, bitmap.height))
+    val resized = if (scale < 1f) {
+        Bitmap.createScaledBitmap(
+            bitmap,
+            (bitmap.width * scale).toInt().coerceAtLeast(1),
+            (bitmap.height * scale).toInt().coerceAtLeast(1),
+            true
+        ).also { if (it !== bitmap) bitmap.recycle() }
+    } else bitmap
+    val bytes = ByteArrayOutputStream().use { output ->
+        check(resized.compress(Bitmap.CompressFormat.JPEG, 78, output)) {
+            "No se pudo comprimir la imagen seleccionada."
+        }
+        output.toByteArray()
+    }
+    resized.recycle()
+    return "data:image/jpeg;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PerfilScreen(
@@ -144,7 +192,9 @@ fun PerfilScreen(
     listaPacientes: List<Paciente>,
     examenesViewModel: ExamenesViewModel? = null,
     onActualizarNombre: (String) -> Unit = {},
-    onActualizarFoto: (String?) -> Unit = {},
+    onActualizarRut: (String, (Boolean) -> Unit) -> Unit = { _, callback -> callback(false) },
+    onActualizarFechaNacimiento: (String, (Boolean) -> Unit) -> Unit = { _, callback -> callback(false) },
+    onActualizarFoto: (String?, (Boolean) -> Unit) -> Unit = { _, callback -> callback(false) },
     onCambiarClave: (claveActual: String, nuevaClave: String) -> String? = { _, _ -> null },
     onCerrarSesion: () -> Unit
 ) {
@@ -172,6 +222,11 @@ fun PerfilScreen(
     // Estado para edición de nombre
     var editandoNombre by remember(usuario.nombre) { mutableStateOf(false) }
     var nombreInput by remember(usuario.nombre) { mutableStateOf(usuario.nombre) }
+    var editandoRut by remember(usuario.rut) { mutableStateOf(false) }
+    var rutInput by remember(usuario.rut) { mutableStateOf(usuario.rut) }
+    var rutError by remember { mutableStateOf<String?>(null) }
+    var rutMensaje by remember { mutableStateOf<String?>(null) }
+    var fechaNacimientoMensaje by remember { mutableStateOf<String?>(null) }
 
     // Estado para cambio de contraseña
     var mostrarCambioClave by remember { mutableStateOf(false) }
@@ -191,29 +246,50 @@ fun PerfilScreen(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         uri?.let {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    it,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: Exception) {}
-            onActualizarFoto(it.toString())
+            scope.launch {
+                try {
+                    val encodedPhoto = withContext(Dispatchers.IO) { encodeProfilePhoto(context, it) }
+                    onActualizarFoto(encodedPhoto) { remotoActualizado ->
+                        Toast.makeText(
+                            context,
+                            if (remotoActualizado) "Foto de perfil guardada"
+                            else "Foto guardada en este dispositivo; no se pudo sincronizar con el servidor",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        context,
+                        "No se pudo guardar la foto: ${e.localizedMessage}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         }
     }
 
     val pacienteRelacionado = if (esPaciente) {
-        listaPacientes.firstOrNull { it.nombre.equals(usuario.nombre, ignoreCase = true) }
+        listaPacientes.firstOrNull {
+            it.correo.equals(usuario.correo, ignoreCase = true) ||
+                it.nombre.equals(usuario.nombre, ignoreCase = true)
+        }
             ?: Paciente(
                 id = usuario.id,
                 nombre = usuario.nombre,
-                rutFicticio = "18.432.109-K",
-                edad = 34,
+                rutFicticio = usuario.rut,
+                edad = FechaNacimientoUtils.edadEnAnios(usuario.fechaNacimiento) ?: 0,
                 telefonoFicticio = "+56 9 8765 4321",
-                antecedentes = "Miopía leve (-1.5D OD, -1.25D OI), Astigmatismo"
+                antecedentes = "Miopía leve (-1.5D OD, -1.25D OI), Astigmatismo",
+                correo = usuario.correo,
+                fechaNacimiento = usuario.fechaNacimiento
             )
     } else null
+    val fechaNacimientoActual = usuario.fechaNacimiento ?: pacienteRelacionado?.fechaNacimiento
+    val edadActual = FechaNacimientoUtils.edadEnAnios(fechaNacimientoActual)
 
-    val rutFormateado = pacienteRelacionado?.rutFicticio ?: "18.432.109-K"
+    val rutFormateado = RutFormatter.formatear(
+        usuario.rut.ifBlank { pacienteRelacionado?.rutFicticio.orEmpty() }
+    )
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -307,7 +383,16 @@ fun PerfilScreen(
                         if (usuario.fotoPerfilUri != null) {
                             Spacer(Modifier.width(4.dp))
                             TextButton(
-                                onClick = { onActualizarFoto(null) },
+                                onClick = {
+                                    onActualizarFoto(null) { remotoActualizado ->
+                                        Toast.makeText(
+                                            context,
+                                            if (remotoActualizado) "Foto de perfil eliminada"
+                                            else "Foto eliminada de este dispositivo; no se pudo sincronizar con el servidor",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                },
                                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -401,10 +486,108 @@ fun PerfilScreen(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "RUT: $rutFormateado",
+                            text = if (rutFormateado.isBlank()) "RUT: Sin registrar" else "RUT: $rutFormateado",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    if (editandoRut) {
+                        OutlinedTextField(
+                            value = rutInput,
+                            onValueChange = {
+                                rutInput = RutFormatter.formatear(it)
+                                rutError = null
+                                rutMensaje = null
+                            },
+                            label = { Text("RUT (ej. 1.111.111-0)") },
+                            singleLine = true,
+                            isError = rutError != null,
+                            supportingText = {
+                                Text(rutError ?: "Los puntos y el guion se agregan automáticamente.")
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        rutError?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                rutInput = rutFormateado
+                                rutError = null
+                                rutMensaje = null
+                                editandoRut = false
+                            }) {
+                                Text("Cancelar")
+                            }
+                            Button(
+                                onClick = {
+                                    val formatted = RutFormatter.formatear(rutInput)
+                                    if (!RutFormatter.esValidoSintacticamente(formatted)) {
+                                        rutError = "RUT inválido. Use hasta 8 dígitos y un dígito verificador numérico o K."
+                                    } else {
+                                        onActualizarRut(formatted) { actualizadoEnServidor ->
+                                            rutMensaje = if (actualizadoEnServidor) {
+                                                "RUT actualizado en la cuenta y en sus citas."
+                                            } else {
+                                                "RUT guardado en el dispositivo, pero no se pudo confirmar la actualización en InsForge."
+                                            }
+                                            rutError = null
+                                            editandoRut = false
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text("Guardar RUT")
+                            }
+                        }
+                    } else {
+                        TextButton(onClick = {
+                            rutInput = rutFormateado
+                            rutMensaje = null
+                            editandoRut = true
+                        }) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Cambiar RUT")
+                        }
+                    }
+                    rutMensaje?.let {
+                        Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    FechaNacimientoField(
+                        value = fechaNacimientoActual.orEmpty(),
+                        onValueChange = { fechaSeleccionada ->
+                            fechaNacimientoMensaje = null
+                            onActualizarFechaNacimiento(fechaSeleccionada) { sincronizado ->
+                                fechaNacimientoMensaje = if (sincronizado) {
+                                    "Fecha de nacimiento actualizada."
+                                } else {
+                                    "Fecha guardada en este dispositivo, pero no se pudo confirmar en InsForge."
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "Fecha de nacimiento"
+                    )
+                    Text(
+                        text = "Edad: ${edadActual?.let { "$it años" } ?: "sin calcular"}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.align(Alignment.Start)
+                    )
+                    fechaNacimientoMensaje?.let {
+                        Text(
+                            text = it,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.align(Alignment.Start)
                         )
                     }
 
@@ -864,7 +1047,7 @@ fun PerfilScreen(
                     .fillMaxWidth()
                     .clickable {
                         val txt = when (usuario.rol) {
-                            Rol.PACIENTE -> "Ficha médica del paciente ${pacienteRelacionado?.nombre}. RUT: $rutFormateado. Edad: ${pacienteRelacionado?.edad} años. Teléfono: ${pacienteRelacionado?.telefonoFicticio}. Antecedentes: ${pacienteRelacionado?.antecedentes}."
+                            Rol.PACIENTE -> "Ficha médica del paciente ${pacienteRelacionado?.nombre}. RUT: $rutFormateado. Edad: ${edadActual?.let { "$it años" } ?: "sin fecha de nacimiento registrada"}. Teléfono: ${pacienteRelacionado?.telefonoFicticio}. Antecedentes: ${pacienteRelacionado?.antecedentes}."
                             Rol.MEDICO_OFTALMOLOGO -> "Ficha del especialista médico ${usuario.nombre}. RUT: $rutFormateado. Especialidad: Oftalmología Clínica y Cirugía Refractiva. Registro Minsal N° 483.920. Cargo: Médico Oftalmólogo Senior en ${usuario.sucursalDefault}."
                             Rol.TECNOLOGO_MEDICO -> "Ficha de la tecnólogo médico ${usuario.nombre}. RUT: $rutFormateado. Especialidad: Tecnología Médica Oftalmológica. Registro Minsal N° 592.011. Área de diagnóstico: Tomografía, Campimetría y Tonometría."
                             Rol.PERSONAL_ADMINISTRATIVO -> "Ficha del funcionario administrativo ${usuario.nombre}. RUT: $rutFormateado. Cargo: Encargado de Admisión y Recepción de Pacientes en ${usuario.sucursalDefault}."
@@ -917,7 +1100,7 @@ fun PerfilScreen(
                                     Icon(Icons.Default.Person, contentDescription = null, tint = VerdeSecundario, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = "${p.nombre} (${p.edad} años)",
+                                        text = "${p.nombre} (${p.fechaNacimiento?.let(FechaNacimientoUtils::edadEnAnios)?.let { "$it años" } ?: "edad sin registrar"})",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         fontWeight = FontWeight.Bold
@@ -1080,6 +1263,7 @@ fun PerfilScreen(
 
             var mostrarPdfDialog by remember { mutableStateOf(false) }
             var tituloPdfDialog by remember { mutableStateOf("Documento Adjunto") }
+            var uriPdfDialog by remember { mutableStateOf<String?>(null) }
 
             val launcherPdfPerfil = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.GetContent()
@@ -1234,6 +1418,7 @@ fun PerfilScreen(
                                         OutlinedButton(
                                             onClick = {
                                                 tituloPdfDialog = doc.nombre
+                                                uriPdfDialog = doc.uriPath
                                                 mostrarPdfDialog = true
                                             },
                                             shape = RoundedCornerShape(8.dp),
@@ -1253,6 +1438,7 @@ fun PerfilScreen(
             if (mostrarPdfDialog) {
                 PdfViewerDialog(
                     tituloDocumento = tituloPdfDialog,
+                    uriString = uriPdfDialog,
                     onDismiss = { mostrarPdfDialog = false }
                 )
             }

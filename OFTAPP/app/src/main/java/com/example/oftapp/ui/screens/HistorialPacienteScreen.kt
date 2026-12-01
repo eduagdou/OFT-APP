@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.oftapp.model.Paciente
+import com.example.oftapp.model.Atencion
 import com.example.oftapp.model.Rol
 import com.example.oftapp.model.Usuario
 import com.example.oftapp.viewmodel.ExamenesViewModel
@@ -54,37 +56,92 @@ import com.example.oftapp.viewmodel.ExamenesViewModel
 fun HistorialPacienteScreen(
     viewModel: ExamenesViewModel,
     usuarioActual: Usuario,
+    atenciones: List<Atencion>,
     onExamenClick: (Int) -> Unit
 ) {
     val esPaciente = usuarioActual.rol == Rol.PACIENTE
-    val todosPacientes = viewModel.listaPacientes
+    val esMedico = usuarioActual.rol == Rol.MEDICO_OFTALMOLOGO
+    val todosPacientes by viewModel.listaPacientesState.collectAsState()
+    val todosExamenes by viewModel.examenes.collectAsState()
 
     // Paciente fallback con el usuario actual si no está registrado previamente
     val pacienteActualObj = Paciente(
         id = usuarioActual.id,
         nombre = usuarioActual.nombre,
-        rutFicticio = "18.432.109-K",
-        edad = 34,
-        telefonoFicticio = "+56 9 1234 5678",
-        antecedentes = "Ficha clínica de ${usuarioActual.nombre}"
+        rutFicticio = usuarioActual.rut,
+        edad = 0,
+        telefonoFicticio = "",
+        antecedentes = "Ficha clínica de ${usuarioActual.nombre}",
+        correo = usuarioActual.correo,
+        fechaNacimiento = usuarioActual.fechaNacimiento
     )
 
-    // Privacidad: Si es paciente, la lista solo contiene a dicho paciente
+    val examenesDelMedico = todosExamenes.filter {
+        (usuarioActual.id > 0 && it.medicoId == usuarioActual.id) ||
+            (it.medicoId == null && it.profesional.equals(usuarioActual.nombre, ignoreCase = true))
+    }
+    val atencionesDelMedico = atenciones.filter {
+        (usuarioActual.id > 0 && it.medicoId == usuarioActual.id) ||
+            (it.medicoId == null && it.profesional.equals(usuarioActual.nombre, ignoreCase = true))
+    }
+
     val pacientesDisponibles = if (esPaciente) {
         val enc = todosPacientes.firstOrNull {
-            it.nombre.contains(usuarioActual.nombre, ignoreCase = true) ||
-                    usuarioActual.nombre.contains(it.nombre, ignoreCase = true)
+            it.correo.equals(usuarioActual.correo, ignoreCase = true) ||
+                it.nombre.equals(usuarioActual.nombre, ignoreCase = true)
         }
         listOf(enc ?: pacienteActualObj)
+    } else if (esMedico) {
+        val idsAsignados = examenesDelMedico.map { it.pacienteId }.toSet() +
+            atencionesDelMedico.map { it.pacienteId }
+        val correosAsignados = atencionesDelMedico.mapNotNull { it.pacienteCorreo?.lowercase() }.toSet()
+        val nombresAsignados = examenesDelMedico.map { it.pacienteNombre.lowercase() }.toSet() +
+            atencionesDelMedico.map { it.pacienteNombre.lowercase() }
+        val pacientesDeRegistros = todosPacientes.filter { paciente ->
+            paciente.id in idsAsignados ||
+                paciente.correo?.lowercase()?.let(correosAsignados::contains) == true ||
+                paciente.nombre.lowercase() in nombresAsignados
+        }
+        val pacientesDeCitas = atencionesDelMedico.mapNotNull { atencion ->
+            val encontrado = pacientesDeRegistros.firstOrNull {
+                (atencion.pacienteCorreo != null &&
+                    it.correo.equals(atencion.pacienteCorreo, ignoreCase = true)) ||
+                    it.id == atencion.pacienteId
+            }
+            if (encontrado != null) null else Paciente(
+                id = atencion.pacienteId,
+                nombre = atencion.pacienteNombre,
+                rutFicticio = atencion.pacienteRut.orEmpty(),
+                edad = 0,
+                telefonoFicticio = "",
+                antecedentes = "Paciente asociado a una atención médica",
+                correo = atencion.pacienteCorreo
+            )
+        }
+        val pacientesDeExamenes = examenesDelMedico.mapNotNull { examen ->
+            if (pacientesDeRegistros.any { it.id == examen.pacienteId }) null else Paciente(
+                id = examen.pacienteId,
+                nombre = examen.pacienteNombre,
+                rutFicticio = "",
+                edad = 0,
+                telefonoFicticio = "",
+                antecedentes = "Paciente asociado a un examen médico"
+            )
+        }
+        (pacientesDeRegistros + pacientesDeCitas + pacientesDeExamenes)
+            .distinctBy { it.correo?.takeIf(String::isNotBlank)?.lowercase() ?: "id:${it.id}" }
     } else {
         if (todosPacientes.isNotEmpty()) todosPacientes else listOf(pacienteActualObj)
     }
 
-    var pacienteSeleccionado by remember(usuarioActual.nombre) {
-        mutableStateOf<Paciente>(pacientesDisponibles.first())
+    var pacienteSeleccionado by remember(usuarioActual.id, pacientesDisponibles) {
+        mutableStateOf(pacientesDisponibles.firstOrNull() ?: Paciente(-1, "", "", 0, "", ""))
     }
 
-    val historialExamenes = viewModel.obtenerHistorialPaciente(pacienteSeleccionado.nombre)
+    val hayPacienteSeleccionado = pacienteSeleccionado.id != -1
+    val historialExamenes = if (hayPacienteSeleccionado) {
+        viewModel.obtenerHistorialPaciente(pacienteSeleccionado.nombre, pacienteSeleccionado.id)
+    } else emptyList()
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -115,7 +172,11 @@ fun HistorialPacienteScreen(
                         modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = if (esPaciente) "Revisa el registro histórico de tus exámenes oftalmológicos." else "Seleccione un paciente para revisar su historial clínico completo.",
+                        text = when {
+                            esPaciente -> "Revisa el registro histórico de tus exámenes oftalmológicos."
+                            esMedico -> "Consulta los antecedentes y exámenes de los pacientes asociados a tus atenciones."
+                            else -> "Seleccione un paciente para revisar su historial clínico completo."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -158,65 +219,85 @@ fun HistorialPacienteScreen(
             }
 
             // Tarjeta de Antecedentes del Paciente Seleccionado
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics { contentDescription = "Ficha clínica del paciente ${pacienteSeleccionado.nombre}, RUT ${pacienteSeleccionado.rutFicticio}" },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = pacienteSeleccionado.nombre,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(12.dp)
+            if (hayPacienteSeleccionado) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics {
+                            contentDescription =
+                                "Ficha clínica del paciente ${pacienteSeleccionado.nombre}, RUT ${pacienteSeleccionado.rutFicticio}"
+                        },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "RUT: ${pacienteSeleccionado.rutFicticio}",
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.labelMedium,
+                                text = pacienteSeleccionado.nombre,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = "RUT: ${pacienteSeleccionado.rutFicticio.ifBlank { "Sin registrar" }}",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(6.dp))
+
+                        Text(
+                            text = "Edad: ${pacienteSeleccionado.fechaNacimiento?.let(com.example.oftapp.util.FechaNacimientoUtils::edadEnAnios)?.let { "$it años" } ?: "sin calcular"} · Tel: ${pacienteSeleccionado.telefonoFicticio}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        pacienteSeleccionado.correo?.let {
+                            Text(
+                                text = "Correo: $it",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Antecedentes: ${pacienteSeleccionado.antecedentes.ifBlank { "Sin antecedentes registrados." }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(10.dp)
                             )
                         }
                     }
-
-                    Spacer(Modifier.height(6.dp))
-
-                    Text(
-                        text = "Edad: ${pacienteSeleccionado.edad} años · Tel: ${pacienteSeleccionado.telefonoFicticio}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Antecedentes Diagnosticados: ${pacienteSeleccionado.antecedentes}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
                 }
+            } else {
+                Text(
+                    text = "Aún no tienes pacientes asociados a tus atenciones o exámenes.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 24.dp)
+                )
             }
 
             Spacer(Modifier.height(16.dp))

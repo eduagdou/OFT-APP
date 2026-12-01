@@ -16,5 +16,6 @@ data class Examen(
     val resultado: Resultado? = null,
     val documentos: List<DocumentoSimulado> = emptyList(),
     val sincronizado: Boolean = true,
-    val imagenUrl: String? = null
+    val imagenUrl: String? = null,
+    val medicoId: Int? = null
 )

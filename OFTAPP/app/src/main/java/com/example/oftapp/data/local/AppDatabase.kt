@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.oftapp.data.local.dao.AtencionDao
 import com.example.oftapp.data.local.dao.DocumentoDao
@@ -21,7 +22,7 @@ import kotlinx.coroutines.launch
 
 @Database(
     entities = [PacienteEntity::class, UsuarioEntity::class, ExamenEntity::class, DocumentoEntity::class, AtencionEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -33,6 +34,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun atencionDao(): AtencionDao
 
     companion object {
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE usuarios ADD COLUMN fechaNacimiento TEXT")
+                db.execSQL("ALTER TABLE pacientes ADD COLUMN fechaNacimiento TEXT")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -43,6 +51,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "oftapp_database"
                 )
+                    .addMigrations(MIGRATION_6_7)
                     .fallbackToDestructiveMigration()
                     .addCallback(AppDatabaseCallback(context.applicationContext))
                     .build()

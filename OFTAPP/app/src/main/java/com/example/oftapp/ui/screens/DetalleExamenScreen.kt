@@ -2,6 +2,9 @@ package com.example.oftapp.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.graphics.Color
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
@@ -42,12 +46,14 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +62,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,9 +73,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.oftapp.data.local.AccessibilityPreferencesRepository
 import com.example.oftapp.data.local.AccessibilitySettings
 import com.example.oftapp.model.Examen
+import com.example.oftapp.model.DocumentoSimulado
 import com.example.oftapp.model.Rol
 import com.example.oftapp.model.Usuario
 import com.example.oftapp.ui.components.PdfViewerDialog
@@ -78,6 +87,9 @@ import com.example.oftapp.util.TextToSpeechHelper
 import com.example.oftapp.viewmodel.ExamenesViewModel
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun DetalleExamenScreen(
@@ -98,6 +110,16 @@ fun DetalleExamenScreen(
     var mostrarPdfViewer by remember { mutableStateOf(false) }
     var pdfUriParaVer by remember { mutableStateOf<String?>(null) }
     var tituloPdfParaVer by remember { mutableStateOf("Informe Oftalmológico") }
+    var mostrarDialogoEstadoExamen by remember(examen?.id) { mutableStateOf(false) }
+    var documentoParaEliminar by remember { mutableStateOf<DocumentoSimulado?>(null) }
+    val documentosExamen by viewModel.documentosExamenState.collectAsState()
+    val scope = rememberCoroutineScope()
+    var generandoReporte by remember { mutableStateOf(false) }
+    var reportePdfTemporal by remember { mutableStateOf<File?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(examen?.id) {
+        examen?.id?.let { viewModel.cargarDocumentosExamen(it.toLong()) }
+    }
 
     var mostrarImageViewer by remember { mutableStateOf(false) }
     var tituloImagenViewer by remember { mutableStateOf("Topografía Corneal / Retina") }
@@ -106,6 +128,36 @@ fun DetalleExamenScreen(
     val ttsHelper = remember { TextToSpeechHelper(context) }
     androidx.compose.runtime.LaunchedEffect(accessibilitySettings.lecturaVozAutomatica) {
         ttsHelper.ttsHabilitado = accessibilitySettings.lecturaVozAutomatica
+    }
+
+    val launcherGuardarReporte = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { destino ->
+        val source = reportePdfTemporal
+        if (destino != null && source != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(destino, "w")?.use { output ->
+                            source.inputStream().use { input -> input.copyTo(output) }
+                        } ?: error("No se pudo crear el PDF de destino.")
+                    }
+                    Toast.makeText(context, "Informe PDF guardado.", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        context,
+                        "No se pudo guardar el informe: ${e.localizedMessage}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } finally {
+                    source.delete()
+                    reportePdfTemporal = null
+                }
+            }
+        } else {
+            source?.delete()
+            reportePdfTemporal = null
+        }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -119,6 +171,10 @@ fun DetalleExamenScreen(
     ) { uri: Uri? ->
         uri?.let { pdfUri ->
             try {
+                val mimeType = context.contentResolver.getType(pdfUri)
+                require(mimeType == null || mimeType.equals("application/pdf", ignoreCase = true)) {
+                    "Selecciona un archivo PDF."
+                }
                 var fileName = "Documento_Examen.pdf"
                 var fileSize = "1.0 MB"
 
@@ -134,22 +190,31 @@ fun DetalleExamenScreen(
                     }
                 }
 
-                // Guardar copia local persistente
-                val file = File(context.filesDir, "pdf_${System.currentTimeMillis()}_$fileName")
-                context.contentResolver.openInputStream(pdfUri)?.use { input ->
+                val safeFileName = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                val file = File(context.filesDir, "pdf_${System.currentTimeMillis()}_$safeFileName")
+                val inputStream = context.contentResolver.openInputStream(pdfUri)
+                    ?: error("No se pudo leer el PDF seleccionado.")
+                inputStream.use { input ->
                     FileOutputStream(file).use { output ->
                         input.copyTo(output)
                     }
                 }
+                require(file.length() > 0) { "El PDF seleccionado está vacío." }
 
                 if (examen != null) {
                     viewModel.adjuntarDocumentoPdfReal(
                         examenId = examen.id,
                         nombreArchivo = fileName,
                         tamanio = fileSize,
-                        uriPath = file.toURI().toString()
-                    )
-                    Toast.makeText(context, "¡Documento PDF subido y guardado en la base de datos!", Toast.LENGTH_LONG).show()
+                        sourceFile = file
+                    ) { localSaved, remoteSaved, error ->
+                        val message = when {
+                            !localSaved -> "No se pudo guardar el PDF en este dispositivo."
+                            remoteSaved -> "PDF guardado en el almacenamiento remoto y asociado al examen."
+                            else -> "PDF guardado solo en este dispositivo. No se pudo subirlo al servidor: ${error ?: "revisa el bucket y sus permisos"}"
+                        }
+                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -289,6 +354,16 @@ fun DetalleExamenScreen(
                         }
 
                         Spacer(Modifier.height(8.dp))
+
+                        if (usuarioActual.rol.puedeEditarObservacionMedica()) {
+                            OutlinedButton(
+                                onClick = { mostrarDialogoEstadoExamen = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Cambiar estado del examen")
+                            }
+                            Spacer(Modifier.height(8.dp))
+                        }
 
                         Text(
                             text = "Paciente: ${examen.pacienteNombre}",
@@ -441,7 +516,7 @@ fun DetalleExamenScreen(
                                                 .height(38.dp)
                                                 .semantics { contentDescription = "Botón para cambiar el estado de entrega del examen" }
                                         ) {
-                                            Text("Cambiar Estado", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            Text("Cambiar entrega", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -686,7 +761,7 @@ fun DetalleExamenScreen(
 
                         Spacer(Modifier.height(12.dp))
 
-                        if (examen.documentos.isEmpty()) {
+                        if (documentosExamen.isEmpty()) {
                             Text(
                                 text = "No hay archivos adjuntos adicionales asociados a este examen.",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -694,7 +769,7 @@ fun DetalleExamenScreen(
                             )
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                examen.documentos.forEach { doc ->
+                                documentosExamen.forEach { doc ->
                                     Surface(
                                         color = MaterialTheme.colorScheme.primaryContainer,
                                         shape = RoundedCornerShape(10.dp),
@@ -745,6 +820,20 @@ fun DetalleExamenScreen(
                                             ) {
                                                 Text(if (doc.tipo.equals("Imagen", ignoreCase = true)) "Ver Imagen" else "Ver PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                             }
+                                            if (usuarioActual.rol.puedeAdjuntarDocumentos()) {
+                                                IconButton(
+                                                    onClick = { documentoParaEliminar = doc },
+                                                    modifier = Modifier.semantics {
+                                                        contentDescription = "Eliminar adjunto ${doc.nombre}"
+                                                    }
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.Delete,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.error
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -779,18 +868,47 @@ fun DetalleExamenScreen(
                         ) {
                             OutlinedButton(
                                 onClick = {
-                                    Toast.makeText(context, "Simulando descarga offline de PDF de ${examen.tipoExamen}...", Toast.LENGTH_SHORT).show()
+                                    if (!generandoReporte) {
+                                        generandoReporte = true
+                                        scope.launch {
+                                            try {
+                                                val report = withContext(Dispatchers.IO) {
+                                                    crearInformeExamenPdf(
+                                                        context.cacheDir,
+                                                        examen,
+                                                        documentosExamen
+                                                    )
+                                                }
+                                                reportePdfTemporal = report
+                                                val safeName = "Informe_${examen.tipoExamen}_${examen.id}"
+                                                    .replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")
+                                                launcherGuardarReporte.launch("$safeName.pdf")
+                                            } catch (e: Exception) {
+                                                Toast.makeText(
+                                                    context,
+                                                    "No se pudo generar el informe: ${e.localizedMessage}",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            } finally {
+                                                generandoReporte = false
+                                            }
+                                        }
+                                    }
                                 },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
-                                    .semantics { contentDescription = "Botón para descargar reporte PDF en modo offline" }
+                                    .semantics { contentDescription = "Botón para generar y guardar el informe PDF completo del examen" }
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Descarga PDF", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        if (generandoReporte) "Generando..." else "Descargar informe PDF",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
 
@@ -874,5 +992,177 @@ fun DetalleExamenScreen(
                 onDismiss = { mostrarImageViewer = false }
             )
         }
+
+        if (mostrarDialogoEstadoExamen && examen != null) {
+            Dialog(onDismissRequest = { mostrarDialogoEstadoExamen = false }) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Estado del examen",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Selecciona el nuevo estado de ${examen.tipoExamen}.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        listOf("Pendiente", "En Proceso", "Realizado").forEach { estado ->
+                            Button(
+                                onClick = {
+                                    viewModel.actualizarEstadoExamen(examen.id, estado) { localSaved, remoteSaved ->
+                                        val message = when {
+                                            !localSaved -> "No se pudo guardar el estado del examen."
+                                            remoteSaved -> "Estado del examen actualizado: $estado"
+                                            else -> "Estado actualizado localmente; no se pudo sincronizar con el servidor."
+                                        }
+                                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                    }
+                                    mostrarDialogoEstadoExamen = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(estado)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { mostrarDialogoEstadoExamen = false },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Cancelar")
+                        }
+                    }
+                }
+            }
+        }
+
+        documentoParaEliminar?.let { documento ->
+            AlertDialog(
+                onDismissRequest = { documentoParaEliminar = null },
+                title = { Text("Eliminar PDF adjunto") },
+                text = {
+                    Text("¿Quieres eliminar “${documento.nombre}” de este examen? Esta acción no se puede deshacer.")
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.eliminarDocumento(documento.id) { localDeleted, remoteDeleted, error ->
+                                val message = when {
+                                    !localDeleted -> "No se pudo completar la eliminación: ${error ?: "error local"}"
+                                    remoteDeleted -> "PDF eliminado del dispositivo y del servidor."
+                                    error != null -> "Se quitó de la lista local, pero el servidor informó: $error"
+                                    else -> "PDF eliminado de este dispositivo; no tenía copia en el servidor."
+                                }
+                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                            }
+                            documentoParaEliminar = null
+                        }
+                    ) {
+                        Text("Eliminar")
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(onClick = { documentoParaEliminar = null }) {
+                        Text("Cancelar")
+                    }
+                }
+            )
+        }
     }
 }
+
+private fun crearInformeExamenPdf(
+                cacheDir: File,
+                examen: Examen,
+                documentos: List<DocumentoSimulado>
+            ): File {
+                val file = File(cacheDir, "informe_examen_${examen.id}_${System.currentTimeMillis()}.pdf")
+                val document = PdfDocument()
+                val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.BLACK
+                    textSize = 13f
+                }
+                val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(16, 74, 120)
+                    textSize = 19f
+                    typeface = android.graphics.Typeface.create(
+                        android.graphics.Typeface.DEFAULT,
+                        android.graphics.Typeface.BOLD
+                    )
+                }
+                val lines = buildList {
+                    add("Paciente: ${examen.pacienteNombre}")
+                    add("Examen: ${examen.tipoExamen}")
+                    add("Ojo evaluado: ${examen.ojoEvaluado}")
+                    add("Fecha: ${examen.fecha}")
+                    add("Sucursal: ${examen.sucursal}")
+                    add("Especialista: ${examen.profesional}")
+                    add("Estado del examen: ${examen.estado}")
+                    add("Estado de entrega: ${examen.estadoEntrega}")
+                    add("Descripción: ${examen.descripcion}")
+                    if (examen.resultado != null) {
+                        add("Resumen del resultado: ${examen.resultado.resumen}")
+                        add("Observación médica: ${examen.resultado.observacion}")
+                        add("Registrado por: ${examen.resultado.registradoPor}")
+                        add("Fecha del resultado: ${examen.resultado.fechaObservacion}")
+                    } else {
+                        add("Resultado clínico: Aún no hay resultado registrado.")
+                    }
+                    add("Documentos adjuntos:")
+                    if (documentos.isEmpty()) {
+                        add("No hay archivos adjuntos.")
+                    } else {
+                        documentos.forEach { doc ->
+                            add("${doc.nombre} — ${doc.tipo}, ${doc.tamanio}, cargado: ${doc.fechaCarga}")
+                        }
+                    }
+                    add("Informe generado por OFTAPP")
+                }
+
+                var pageNumber = 1
+                var page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+                var y = 52f
+                page.canvas.drawText("Informe del examen oftalmológico", 40f, y, titlePaint)
+                y += 34f
+
+                fun nextPage() {
+                    document.finishPage(page)
+                    pageNumber++
+                    page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+                    y = 52f
+                    page.canvas.drawText("Informe del examen oftalmológico (continuación)", 40f, y, titlePaint)
+                    y += 34f
+                }
+
+                lines.forEach { paragraph ->
+                    var currentLine = ""
+                    paragraph.split(Regex("\\s+")).forEach { word ->
+                        val candidate = if (currentLine.isEmpty()) word else "$currentLine $word"
+                        if (bodyPaint.measureText(candidate) > 510f && currentLine.isNotEmpty()) {
+                            if (y > 790f) nextPage()
+                            page.canvas.drawText(currentLine, 42f, y, bodyPaint)
+                            y += 21f
+                            currentLine = word
+                        } else {
+                            currentLine = candidate
+                        }
+                    }
+                    if (y > 790f) nextPage()
+                    page.canvas.drawText(currentLine, 42f, y, bodyPaint)
+                    y += 25f
+                }
+
+                document.finishPage(page)
+                try {
+                    FileOutputStream(file).use(document::writeTo)
+                } finally {
+                    document.close()
+                }
+                return file
+            }

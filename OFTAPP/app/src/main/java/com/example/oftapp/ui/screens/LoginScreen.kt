@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.oftapp.R
+import com.example.oftapp.ui.components.FechaNacimientoField
 import com.example.oftapp.viewmodel.LoginViewModel
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -211,6 +212,21 @@ fun LoginScreen(
                                 )
                             }
                         }
+                        regState.error?.let { err ->
+                            Spacer(Modifier.height(10.dp))
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = err,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
 
                         regState.exitoMensaje?.let { msg ->
                             Spacer(Modifier.height(12.dp))
@@ -284,7 +300,7 @@ fun LoginScreen(
                         OutlinedTextField(
                             value = regState.rut,
                             onValueChange = viewModel::onRegRutChange,
-                            label = { Text("RUT (ej. 19.876.543-2) (*)") },
+                            label = { Text("RUT (ej. 1.111.111-0) (*)") },
                             leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
@@ -310,6 +326,14 @@ fun LoginScreen(
                             label = { Text("Apellidos (*)") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(Modifier.height(10.dp))
+
+                        FechaNacimientoField(
+                            value = regState.fechaNacimiento,
+                            onValueChange = viewModel::onRegFechaNacimientoChange,
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -402,6 +426,21 @@ fun LoginScreen(
                                 .height(52.dp)
                         ) {
                             Text("Guardar Cuenta en Base de Datos", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    regState.exitoMensaje?.let { msg ->
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = msg,
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(10.dp)
+                            )
                         }
                     }
                 }

@@ -7,16 +7,13 @@ object RutFormatter {
      * Pone los puntos y guion automáticamente mientras el usuario escribe los dígitos.
      */
     fun formatear(input: String): String {
-        // Extraer solo dígitos y 'K' / 'k'
-        val limpio = input.uppercase().replace(Regex("[^0-9K]"), "")
+        val tieneK = input.trim().endsWith('K', ignoreCase = true)
+        val digitos = input.filter(Char::isDigit).take(9)
+        val limpio = digitos + if (tieneK && digitos.length < 9) "K" else ""
         if (limpio.isEmpty()) return ""
 
-        // Máximo 9 caracteres (8 dígitos + 1 DV)
-        val recortado = if (limpio.length > 9) limpio.substring(0, 9) else limpio
-
-        if (recortado.length == 1) {
-            return recortado
-        }
+        val recortado = limpio.take(9)
+        if (recortado.length == 1) return recortado
 
         val cuerpo = recortado.substring(0, recortado.length - 1)
         val dv = recortado.substring(recortado.length - 1)
@@ -40,7 +37,9 @@ object RutFormatter {
      * Valida sintácticamente que el RUT tenga formato con guión y dígito verificador.
      */
     fun esValidoSintacticamente(rut: String): Boolean {
-        val regex = Regex("^[0-9]{1,3}(\\.[0-9]{3})*-[0-9Kk]$")
-        return regex.matches(rut.trim())
+        val regex = Regex(
+            "^(?:[0-9]{1,3}|[0-9]{1,2}\\.[0-9]{3}|[0-9]\\.[0-9]{3}\\.[0-9]{3}|[0-9]{2}\\.[0-9]{3}\\.[0-9]{3})-[0-9K]$"
+        )
+        return regex.matches(rut.trim().uppercase())
     }
 }

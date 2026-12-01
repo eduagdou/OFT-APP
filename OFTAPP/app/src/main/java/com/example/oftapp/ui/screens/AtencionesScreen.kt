@@ -1,6 +1,7 @@
 package com.example.oftapp.ui.screens
 
 import android.app.DatePickerDialog
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.oftapp.model.Rol
 import com.example.oftapp.model.Usuario
+import com.example.oftapp.model.Atencion
 import com.example.oftapp.viewmodel.AtencionesViewModel
 import java.util.Calendar
 import java.util.Locale
@@ -78,6 +80,7 @@ fun AtencionesScreen(
 
     var textoBusqueda by remember { mutableStateOf("") }
     var mostrarDialogoRegistro by remember { mutableStateOf(false) }
+    var atencionParaCambiarEstado by remember { mutableStateOf<Atencion?>(null) }
 
     val calendar = remember { Calendar.getInstance() }
     val datePickerDialog = remember {
@@ -185,6 +188,7 @@ fun AtencionesScreen(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
+
                     }
                 }
 
@@ -260,9 +264,16 @@ fun AtencionesScreen(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
+                                            atencion.pacienteRut?.takeIf(String::isNotBlank)?.let { rut ->
+                                                Text(
+                                                    text = "RUT: $rut",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
 
-                                        val esCompletada = atencion.estado == "Completada"
+                                        val esCompletada = atencion.estado == "Completada" || atencion.estado == "Concretada"
                                         Surface(
                                             color = if (esCompletada) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
                                             shape = RoundedCornerShape(12.dp)
@@ -325,9 +336,21 @@ fun AtencionesScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
+
+                                    if (usuarioActual.rol == Rol.MEDICO_OFTALMOLOGO) {
+                                        Spacer(Modifier.height(10.dp))
+                                        OutlinedButton(
+                                            onClick = { atencionParaCambiarEstado = atencion },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Cambiar estado de atención")
+                                        }
+                                    }
                                 }
+
                             }
                         }
+
                     }
                 }
             }
@@ -354,6 +377,55 @@ fun AtencionesScreen(
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Registrar Atención", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                }
+
+                atencionParaCambiarEstado?.let { atencion ->
+                    Dialog(onDismissRequest = { atencionParaCambiarEstado = null }) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Estado de la atención",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${atencion.motivo} · ${atencion.pacienteNombre}",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                listOf("Concretada", "Incompleta", "Pendiente", "Programada").forEach { estado ->
+                                    Button(
+                                        onClick = {
+                                            viewModel.actualizarEstadoAtencion(atencion.id, estado) { localSaved, remoteSaved ->
+                                                val message = when {
+                                                    !localSaved -> "No se pudo guardar el estado"
+                                                    remoteSaved -> "Estado actualizado: $estado"
+                                                    else -> "Estado actualizado localmente; no se pudo sincronizar con el servidor"
+                                                }
+                                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                            }
+                                            atencionParaCambiarEstado = null
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(estado)
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { atencionParaCambiarEstado = null },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Cancelar")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -434,7 +506,8 @@ fun AtencionesScreen(
                         OutlinedTextField(
                             value = formState.pacienteRut,
                             onValueChange = viewModel::onPacienteRutChange,
-                            label = { Text("RUT del Paciente") },
+                            label = { Text("RUT del Paciente (opcional)") },
+                            supportingText = { Text("Puntos y guion automáticos; dígito verificador numérico o K.") },
                             placeholder = { Text("ejemplo: 18.432.109-K") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
@@ -533,7 +606,12 @@ fun AtencionesScreen(
 
                             Button(
                                 onClick = {
-                                    if (viewModel.registrarAtencion()) {
+                                    val medicoId = usuarioActual.id
+                                        .takeIf { usuarioActual.rol == Rol.MEDICO_OFTALMOLOGO && it > 0 }
+                                        ?.toLong()
+                                    val profesionalActivo = usuarioActual.nombre
+                                        .takeIf { usuarioActual.rol == Rol.MEDICO_OFTALMOLOGO }
+                                    if (viewModel.registrarAtencion(medicoId, profesionalActivo)) {
                                         mostrarDialogoRegistro = false
                                     }
                                 },
@@ -546,8 +624,10 @@ fun AtencionesScreen(
                                 Text("Guardar Cita", fontWeight = FontWeight.Bold)
                             }
                         }
+
                     }
                 }
+
             }
         }
     }

@@ -92,6 +92,12 @@ fun ExamenesScreen(
     var filtroSeleccionado by remember { mutableStateOf("Todos") }
     var mostrarDialogoCrear by remember { mutableStateOf(false) }
 
+    androidx.compose.runtime.LaunchedEffect(mostrarDialogoCrear, usuarioActual.id, usuarioActual.nombre) {
+        if (mostrarDialogoCrear && usuarioActual.rol == Rol.MEDICO_OFTALMOLOGO) {
+            viewModel.onProfesionalChange(usuarioActual.nombre)
+        }
+    }
+
     // DatePicker setup
     val calendar = remember { Calendar.getInstance() }
     val datePickerDialog = remember {
@@ -375,7 +381,12 @@ fun ExamenesScreen(
             // Botón flotante para crear examen
             if (puedeCrearExamen) {
                 FloatingActionButton(
-                    onClick = { mostrarDialogoCrear = true },
+                    onClick = {
+                        if (usuarioActual.rol == Rol.MEDICO_OFTALMOLOGO) {
+                            viewModel.onProfesionalChange(usuarioActual.nombre)
+                        }
+                        mostrarDialogoCrear = true
+                    },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     shape = RoundedCornerShape(16.dp),
@@ -499,8 +510,7 @@ fun ExamenesScreen(
                                                 }
                                             },
                                             onClick = {
-                                                viewModel.onPacienteNombreChange(pac.nombre)
-                                                viewModel.onPacienteRutChange(pac.rutFicticio)
+                                                viewModel.seleccionarPaciente(pac)
                                                 expandedPacienteMenu = false
                                             }
                                         )
@@ -599,6 +609,7 @@ fun ExamenesScreen(
                             value = formState.pacienteRut,
                             onValueChange = viewModel::onPacienteRutChange,
                             label = { Text("RUT del Paciente (*)") },
+                            supportingText = { Text("Formato automático; hasta 8 dígitos antes del verificador.") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -644,7 +655,12 @@ fun ExamenesScreen(
 
                             Button(
                                 onClick = {
-                                    if (viewModel.crearExamen()) {
+                                    val medicoId = usuarioActual.id
+                                        .takeIf { usuarioActual.rol == Rol.MEDICO_OFTALMOLOGO && it > 0 }
+                                        ?.toLong()
+                                    val profesionalActivo = usuarioActual.nombre
+                                        .takeIf { usuarioActual.rol == Rol.MEDICO_OFTALMOLOGO }
+                                    if (viewModel.crearExamen(medicoId, profesionalActivo)) {
                                         mostrarDialogoCrear = false
                                     }
                                 },

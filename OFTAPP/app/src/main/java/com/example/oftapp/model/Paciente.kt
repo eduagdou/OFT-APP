@@ -6,5 +6,7 @@ data class Paciente(
     val rutFicticio: String,
     val edad: Int,
     val telefonoFicticio: String,
-    val antecedentes: String
+    val antecedentes: String,
+    val correo: String? = null,
+    val fechaNacimiento: String? = null
 )

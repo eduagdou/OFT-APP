@@ -273,6 +273,7 @@ fun OftAppNavigation(examenIdInicial: Int = -1) {
                         3 -> HistorialPacienteScreen(
                             viewModel = examenesVm,
                             usuarioActual = usuarioActual,
+                            atenciones = todasAtenciones,
                             onExamenClick = { id -> navController.navigate(Routes.detalle(id)) }
                         )
                         4 -> PerfilScreen(
@@ -282,8 +283,14 @@ fun OftAppNavigation(examenIdInicial: Int = -1) {
                             onActualizarNombre = { nuevoNombre ->
                                 loginVm.actualizarNombre(nuevoNombre)
                             },
-                            onActualizarFoto = { nuevaFotoUri ->
-                                loginVm.actualizarFotoPerfil(nuevaFotoUri)
+                            onActualizarRut = { nuevoRut, onResult ->
+                                loginVm.actualizarRut(nuevoRut, onResult)
+                            },
+                            onActualizarFechaNacimiento = { fechaNacimiento, onResult ->
+                                loginVm.actualizarFechaNacimiento(fechaNacimiento, onResult)
+                            },
+                            onActualizarFoto = { nuevaFotoUri, onResult ->
+                                loginVm.actualizarFotoPerfil(nuevaFotoUri, onResult)
                             },
                             onCambiarClave = { claveActual, nuevaClave ->
                                 loginVm.cambiarClave(claveActual, nuevaClave)
