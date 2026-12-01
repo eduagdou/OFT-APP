@@ -96,7 +96,10 @@ fun AtencionesScreen(
     val puedeRegistrar = usuarioActual.rol.puedeCrearAtencion()
 
     val atencionesBase = if (esPaciente) {
-        atenciones.filter { it.pacienteId == 4 }
+        atenciones.filter {
+            it.pacienteNombre.equals(usuarioActual.nombre, ignoreCase = true) ||
+            it.pacienteNombre.contains("Paciente Demo", ignoreCase = true) && usuarioActual.correo.equals("paciente@oftapp.demo", ignoreCase = true)
+        }
     } else {
         atenciones
     }

@@ -114,7 +114,10 @@ fun ExamenesScreen(
     val puedeCrearExamen = usuarioActual.rol.puedeCrearExamen()
 
     val examenesBase = if (esPaciente) {
-        examenes.filter { it.pacienteId == 4 }
+        examenes.filter {
+            it.pacienteNombre.equals(usuarioActual.nombre, ignoreCase = true) ||
+            it.pacienteNombre.contains("Paciente Demo", ignoreCase = true) && usuarioActual.correo.equals("paciente@oftapp.demo", ignoreCase = true)
+        }
     } else {
         examenes
     }

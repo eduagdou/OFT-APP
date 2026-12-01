@@ -5,7 +5,7 @@ enum class Rol(
     val descripcion: String
 ) {
     ADMINISTRADOR(
-        titulo = "Administrador Académico",
+        titulo = "Administrador Global",
         descripcion = "Configura usuarios, roles, catálogos y consulta todos los registros de prueba."
     ),
     TECNOLOGO_MEDICO(
@@ -14,7 +14,7 @@ enum class Rol(
     ),
     PERSONAL_ADMINISTRATIVO(
         titulo = "Personal Administrativo",
-        descripcion = "Organiza antecedentes, gestiona el estado de entrega y filtra por sucursal o paciente."
+        descripcion = "Organiza antecedentes, gestiona el estado de entrega y registra atenciones."
     ),
     MEDICO_OFTALMOLOGO(
         titulo = "Médico Oftalmólogo",
@@ -26,10 +26,10 @@ enum class Rol(
     );
 
     fun puedeCrearAtencion(): Boolean =
-        this == MEDICO_OFTALMOLOGO || this == TECNOLOGO_MEDICO
+        this == ADMINISTRADOR || this == PERSONAL_ADMINISTRATIVO
 
     fun puedeCrearExamen(): Boolean =
-        this == MEDICO_OFTALMOLOGO || this == TECNOLOGO_MEDICO
+        this == ADMINISTRADOR || this == TECNOLOGO_MEDICO
 
     fun puedeAdjuntarDocumentos(): Boolean =
         this == ADMINISTRADOR || this == TECNOLOGO_MEDICO
