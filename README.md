@@ -36,7 +36,7 @@ OftApp facilita el registro, consulta y trazabilidad de exámenes oftalmológico
 - Semánticas TalkBack y TextToSpeech.
 
 ## APIs
-- InsForge: https://iyek7p9n.us-east.insforge.app/
+- InsForge: https://fcnwbx67.us-east.insforge.app/
 - HAPI FHIR: https://hapi.fhir.org/baseR4/
 - Endpoints Spring: /api/pacientes, /api/usuarios, /api/examenes, /api/atenciones, /api/documentos.
 - Swagger: http://localhost:8080/swagger-ui/index.html

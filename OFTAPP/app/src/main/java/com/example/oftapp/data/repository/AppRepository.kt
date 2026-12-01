@@ -127,7 +127,7 @@ class AppRepository(
     suspend fun signIn(email: String, password: String): InsforgeSessionResponse? =
         try {
             val response = insforgeApi.signInDirect(
-                "https://iyek7p9n.us-east.insforge.app/api/auth/sessions?client_type=mobile",
+                "https://fcnwbx67.us-east.insforge.app/api/auth/sessions?client_type=mobile",
                 InsforgeSignInRequest(email = email, password = password)
             )
             if (response.isSuccessful && response.body() != null) {
@@ -141,7 +141,7 @@ class AppRepository(
     suspend fun signUp(email: String, password: String, name: String): InsforgeSessionResponse? =
         try {
             val response = insforgeApi.signUpDirect(
-                "https://iyek7p9n.us-east.insforge.app/api/auth/users?client_type=mobile",
+                "https://fcnwbx67.us-east.insforge.app/api/auth/users?client_type=mobile",
                 InsforgeSignUpRequest(email, password, name)
             )
             if (response.isSuccessful && response.body() != null) {
@@ -154,7 +154,7 @@ class AppRepository(
 
     suspend fun cerrarSesionInsforge() {
         try {
-            insforgeApi.logoutDirect("https://iyek7p9n.us-east.insforge.app/api/auth/logout")
+            insforgeApi.logoutDirect("https://fcnwbx67.us-east.insforge.app/api/auth/logout")
         } catch (_: Exception) {}
         InsforgeSession.accessToken = null
         InsforgeSession.refreshToken = null

@@ -131,7 +131,7 @@ interface InsforgeApiService {
                 .build()
 
             return Retrofit.Builder()
-                .baseUrl("https://iyek7p9n.us-east.insforge.app/")
+                .baseUrl("https://fcnwbx67.us-east.insforge.app/")
                 .client(client)
                 .addConverterFactory(GsonConverterFactory.create())
                 .build()
