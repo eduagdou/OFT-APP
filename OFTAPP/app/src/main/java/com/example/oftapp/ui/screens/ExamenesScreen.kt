@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
@@ -418,12 +419,43 @@ fun ExamenesScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Ingrese los datos del examen y valide campos obligatorios.",
+                            text = "Ingrese los datos del examen. Si ingresa un correo registrado, los datos del paciente se autocompletarán automáticamente.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
                         Spacer(Modifier.height(14.dp))
+
+                        // Campo Correo Electrónico del Paciente con Autocompletado por Cuenta
+                        OutlinedTextField(
+                            value = formState.pacienteCorreo,
+                            onValueChange = viewModel::onPacienteCorreoChange,
+                            label = { Text("Correo Electrónico del Paciente (*)") },
+                            placeholder = { Text("ejemplo: paciente@correo.com") },
+                            leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        formState.estadoCorreoMsg?.let { msg ->
+                            Spacer(Modifier.height(6.dp))
+                            Surface(
+                                color = if (formState.correoExisteCuenta == true) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = msg,
+                                    color = if (formState.correoExisteCuenta == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
 
                         // Autocompletado del Paciente
                         ExposedDropdownMenuBox(

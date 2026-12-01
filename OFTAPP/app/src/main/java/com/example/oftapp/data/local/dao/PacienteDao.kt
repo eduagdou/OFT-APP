@@ -16,6 +16,9 @@ interface PacienteDao {
     @Query("SELECT * FROM pacientes WHERE id = :id")
     suspend fun obtenerPorId(id: Long): PacienteEntity?
 
+    @Query("SELECT * FROM pacientes WHERE correo = :correo LIMIT 1")
+    suspend fun obtenerPorCorreo(correo: String): PacienteEntity?
+
     @Query("SELECT * FROM pacientes WHERE correo = :correo AND clave = :clave LIMIT 1")
     suspend fun login(correo: String, clave: String): PacienteEntity?
 

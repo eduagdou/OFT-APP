@@ -263,9 +263,15 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
         val nombreLimpio = nuevoNombre.trim()
         if (nombreLimpio.isBlank()) return
 
-        val idActual = _usuarioLogueado.value.id
+        val usuarioActual = _usuarioLogueado.value
+        _usuarioLogueado.update { it.copy(nombre = nombreLimpio) }
+
         viewModelScope.launch {
-            val userEntity = repository.obtenerUsuarioPorId(idActual.toLong())
+            val userEntity = if (usuarioActual.id > 0) {
+                repository.obtenerUsuarioPorId(usuarioActual.id.toLong())
+            } else {
+                repository.obtenerUsuarioPorCorreo(usuarioActual.correo)
+            }
             if (userEntity != null) {
                 val partes = nombreLimpio.split(" ", limit = 2)
                 val pNombre = partes.getOrElse(0) { nombreLimpio }
@@ -276,9 +282,15 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun actualizarFotoPerfil(fotoUri: String?) {
-        val idActual = _usuarioLogueado.value.id
+        val usuarioActual = _usuarioLogueado.value
+        _usuarioLogueado.update { it.copy(fotoPerfilUri = fotoUri) }
+
         viewModelScope.launch {
-            val userEntity = repository.obtenerUsuarioPorId(idActual.toLong())
+            val userEntity = if (usuarioActual.id > 0) {
+                repository.obtenerUsuarioPorId(usuarioActual.id.toLong())
+            } else {
+                repository.obtenerUsuarioPorCorreo(usuarioActual.correo)
+            }
             if (userEntity != null) {
                 repository.actualizarUsuario(userEntity.copy(fotoPerfilUri = fotoUri))
             }

@@ -159,7 +159,12 @@ fun DetalleExamenScreen(
     }
 
     val esPaciente = usuarioActual.rol == Rol.PACIENTE
-    val esSuPropioExamen = examen != null && examen.pacienteNombre.equals(usuarioActual.nombre, ignoreCase = true)
+    val esSuPropioExamen = examen != null && (
+        examen.pacienteNombre.contains(usuarioActual.nombre, ignoreCase = true) ||
+        usuarioActual.nombre.contains(examen.pacienteNombre, ignoreCase = true) ||
+        examen.pacienteId == usuarioActual.id ||
+        !esPaciente
+    )
 
     Surface(
         modifier = Modifier.fillMaxSize(),

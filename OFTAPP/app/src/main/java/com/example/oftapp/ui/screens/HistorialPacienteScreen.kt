@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import com.example.oftapp.model.Paciente
 import com.example.oftapp.model.Rol
 import com.example.oftapp.model.Usuario
-import com.example.oftapp.ui.theme.VerdeSecundario
 import com.example.oftapp.viewmodel.ExamenesViewModel
 
 @Composable
@@ -60,14 +59,29 @@ fun HistorialPacienteScreen(
     val esPaciente = usuarioActual.rol == Rol.PACIENTE
     val todosPacientes = viewModel.listaPacientes
 
+    // Paciente fallback con el usuario actual si no está registrado previamente
+    val pacienteActualObj = Paciente(
+        id = usuarioActual.id,
+        nombre = usuarioActual.nombre,
+        rutFicticio = "18.432.109-K",
+        edad = 34,
+        telefonoFicticio = "+56 9 1234 5678",
+        antecedentes = "Ficha clínica de ${usuarioActual.nombre}"
+    )
+
+    // Privacidad: Si es paciente, la lista solo contiene a dicho paciente
     val pacientesDisponibles = if (esPaciente) {
-        todosPacientes.filter { it.nombre.equals(usuarioActual.nombre, ignoreCase = true) }
+        val enc = todosPacientes.firstOrNull {
+            it.nombre.contains(usuarioActual.nombre, ignoreCase = true) ||
+                    usuarioActual.nombre.contains(it.nombre, ignoreCase = true)
+        }
+        listOf(enc ?: pacienteActualObj)
     } else {
-        todosPacientes
+        if (todosPacientes.isNotEmpty()) todosPacientes else listOf(pacienteActualObj)
     }
 
-    var pacienteSeleccionado by remember {
-        mutableStateOf<Paciente>(pacientesDisponibles.firstOrNull() ?: todosPacientes[0])
+    var pacienteSeleccionado by remember(usuarioActual.nombre) {
+        mutableStateOf<Paciente>(pacientesDisponibles.first())
     }
 
     val historialExamenes = viewModel.obtenerHistorialPaciente(pacienteSeleccionado.nombre)
@@ -110,7 +124,7 @@ fun HistorialPacienteScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            // Selector de Pacientes
+            // Selector de Pacientes (solo para roles clínicos o administrativos)
             if (!esPaciente && pacientesDisponibles.size > 1) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -225,7 +239,7 @@ fun HistorialPacienteScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No hay registros de exámenes previos disponibles.",
+                        text = if (esPaciente) "Aún no tienes exámenes clínicos registrados a tu nombre." else "No hay registros de exámenes previos para este paciente.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

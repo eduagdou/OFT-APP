@@ -7,7 +7,8 @@ import androidx.room.PrimaryKey
 data class DocumentoEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
-    val examenId: Long,
+    val examenId: Long = 0,
+    val pacienteId: Long = 0,
     val nombreArchivo: String,
     val tipoArchivo: String,
     val tamanio: String,

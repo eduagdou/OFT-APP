@@ -110,16 +110,21 @@ interface InsforgeApiService {
     suspend fun enviarResetPassword(@Body request: JsonObject): Response<JsonObject>
 
     companion object {
+        const val BASE_URL = "https://fcnwbx67.us-east.insforge.app/"
+        const val API_KEY = "ik_7e120c1b2f1822956c25dfc153e4af29"
+        const val DEFAULT_ANON_KEY = "anon_04fd585e56aee2665fae8b1039993ae2021fc0146690c91c30d44c5d4874969c"
+
         fun create(): InsforgeApiService {
             val logging = HttpLoggingInterceptor().apply {
                 level = HttpLoggingInterceptor.Level.BASIC
             }
 
             val authInterceptor = Interceptor { chain ->
-                val token = InsforgeSession.accessToken
-                    ?: BuildConfig.INSFORGE_ANON_KEY
+                val token = InsforgeSession.accessToken?.ifBlank { null }
+                    ?: BuildConfig.INSFORGE_ANON_KEY.ifBlank { DEFAULT_ANON_KEY }
                 val request = chain.request().newBuilder()
                     .header("Authorization", "Bearer $token")
+                    .header("x-api-key", API_KEY)
                     .header("Content-Type", "application/json")
                     .build()
                 chain.proceed(request)
@@ -131,7 +136,7 @@ interface InsforgeApiService {
                 .build()
 
             return Retrofit.Builder()
-                .baseUrl("https://fcnwbx67.us-east.insforge.app/")
+                .baseUrl(BASE_URL)
                 .client(client)
                 .addConverterFactory(GsonConverterFactory.create())
                 .build()

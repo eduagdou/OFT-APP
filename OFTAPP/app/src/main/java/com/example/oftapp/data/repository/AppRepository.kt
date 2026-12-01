@@ -80,6 +80,7 @@ class AppRepository(
         id = longValue(row, "id"),
         pacienteId = longValue(row, "paciente_id", 1),
         pacienteNombre = "Paciente ${longValue(row, "paciente_id", 1)}",
+        pacienteCorreo = nullableString(row, "paciente_correo"),
         medicoId = row.get("medico_id")?.takeUnless { it.isJsonNull }?.asLong,
         medicoNombre = null,
         sucursalId = row.get("sucursal_id")?.takeUnless { it.isJsonNull }?.asLong,
@@ -217,11 +218,13 @@ class AppRepository(
     }
 
     suspend fun actualizarPaciente(paciente: PacienteEntity) = pacienteDao.actualizar(paciente)
+    suspend fun obtenerPacientePorCorreo(correo: String): PacienteEntity? = pacienteDao.obtenerPorCorreo(correo)
 
     // Usuarios (Médicos, Personal, Admin)
     fun obtenerUsuarios(): Flow<List<UsuarioEntity>> = usuarioDao.obtenerTodos()
     fun obtenerMedicos(): Flow<List<UsuarioEntity>> = usuarioDao.obtenerMedicos()
     suspend fun obtenerUsuarioPorId(id: Long): UsuarioEntity? = usuarioDao.obtenerPorId(id)
+    suspend fun obtenerUsuarioPorCorreo(correo: String): UsuarioEntity? = usuarioDao.obtenerPorCorreo(correo)
     suspend fun loginUsuario(correo: String, clave: String): UsuarioEntity? = usuarioDao.login(correo, clave)
 
     suspend fun insertarUsuario(usuario: UsuarioEntity): Long {
@@ -249,6 +252,7 @@ class AppRepository(
         val id = atencionDao?.insertar(atencion)
         val remote = JsonObject()
         remote.addProperty("paciente_id", atencion.pacienteId)
+        atencion.pacienteCorreo?.let { remote.addProperty("paciente_correo", it) }
         atencion.medicoId?.let { remote.addProperty("medico_id", it) }
         atencion.sucursalId?.let { remote.addProperty("sucursal_id", it) }
         remote.addProperty("fecha", atencion.fecha)
@@ -289,8 +293,9 @@ class AppRepository(
         try { insforgeApi.actualizarExamen("eq.${examen.id}", remote) } catch (_: Exception) {}
     }
 
-    // Documentos Examen
+    // Documentos Examen y Paciente
     fun obtenerDocumentosPorExamenId(examenId: Long): Flow<List<DocumentoEntity>>? = documentoDao?.obtenerPorExamenId(examenId)
+    fun obtenerDocumentosPorPacienteId(pacienteId: Long): Flow<List<DocumentoEntity>>? = documentoDao?.obtenerPorPacienteId(pacienteId)
 
     suspend fun insertarDocumento(documento: DocumentoEntity): Long? {
         val id = documentoDao?.insertar(documento)

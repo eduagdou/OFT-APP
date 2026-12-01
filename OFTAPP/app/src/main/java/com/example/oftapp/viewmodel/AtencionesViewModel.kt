@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.oftapp.data.local.AppDatabase
 import com.example.oftapp.data.local.entity.AtencionEntity
 import com.example.oftapp.data.repository.AppRepository
-import androidx.lifecycle.ViewModel
 import com.example.oftapp.model.Atencion
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +16,9 @@ import kotlinx.coroutines.launch
 data class FormAtencionState(
     val pacienteNombre: String = "",
     val pacienteRut: String = "",
+    val pacienteCorreo: String = "",
+    val estadoCorreoMsg: String? = null,
+    val correoExisteCuenta: Boolean? = null,
     val fecha: String = "",
     val sucursal: String = "Sucursal Providencia",
     val profesional: String = "",
@@ -35,6 +37,28 @@ class AtencionesViewModel(application: Application) : AndroidViewModel(applicati
     private val _formState = MutableStateFlow(FormAtencionState())
     val formState: StateFlow<FormAtencionState> = _formState.asStateFlow()
 
+    init {
+        viewModelScope.launch {
+            repository.obtenerAtenciones()?.collect { entities ->
+                if (entities.isNotEmpty()) {
+                    _atenciones.value = entities.map { e ->
+                        Atencion(
+                            id = e.id.toInt(),
+                            pacienteId = e.pacienteId.toInt(),
+                            pacienteNombre = e.pacienteNombre,
+                            pacienteCorreo = e.pacienteCorreo,
+                            fecha = e.fecha,
+                            sucursal = e.sucursal,
+                            profesional = e.medicoNombre ?: "Especialista a cargo",
+                            motivo = e.motivo,
+                            estado = e.estado
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun onPacienteNombreChange(valStr: String) = _formState.update { it.copy(pacienteNombre = valStr, error = null) }
     fun onPacienteRutChange(valStr: String) = _formState.update { it.copy(pacienteRut = valStr, error = null) }
     fun onFechaChange(valStr: String) = _formState.update { it.copy(fecha = valStr, error = null) }
@@ -42,13 +66,54 @@ class AtencionesViewModel(application: Application) : AndroidViewModel(applicati
     fun onProfesionalChange(valStr: String) = _formState.update { it.copy(profesional = valStr, error = null) }
     fun onMotivoChange(valStr: String) = _formState.update { it.copy(motivo = valStr, error = null) }
 
+    fun onPacienteCorreoChange(valStr: String) {
+        val correoClean = valStr.trim().lowercase()
+        _formState.update { it.copy(pacienteCorreo = valStr, error = null) }
+
+        if (correoClean.length < 5 || !correoClean.contains("@")) {
+            _formState.update { it.copy(estadoCorreoMsg = null, correoExisteCuenta = null) }
+            return
+        }
+
+        viewModelScope.launch {
+            val paciente = repository.obtenerPacientePorCorreo(correoClean)
+            val usuario = repository.obtenerUsuarioPorCorreo(correoClean)
+
+            if (paciente != null || usuario != null) {
+                val nombre = paciente?.let { "${it.nombre} ${it.apellidos}".trim() }
+                    ?: usuario?.let { "${it.nombre} ${it.apellidos}".trim() }
+                    ?: "Paciente Registrado"
+                val rut = paciente?.rut ?: usuario?.rut ?: "18.432.109-K"
+
+                _formState.update {
+                    it.copy(
+                        estadoCorreoMsg = "✓ Cuenta de paciente registrada encontrada: $nombre",
+                        correoExisteCuenta = true,
+                        pacienteNombre = if (it.pacienteNombre.isBlank()) nombre else it.pacienteNombre,
+                        pacienteRut = if (it.pacienteRut.isBlank()) rut else it.pacienteRut
+                    )
+                }
+            } else {
+                _formState.update {
+                    it.copy(
+                        estadoCorreoMsg = "⚠️ El correo aún no está registrado como cuenta. La cita médica quedará vinculada a este email y estará disponible automáticamente cuando el paciente cree su cuenta.",
+                        correoExisteCuenta = false
+                    )
+                }
+            }
+        }
+    }
+
     fun resetForm() {
         _formState.value = FormAtencionState()
     }
 
-    // RF05: Validar campos obligatorios antes de guardar
     fun registrarAtencion(): Boolean {
         val s = _formState.value
+        if (s.pacienteCorreo.isBlank() || !s.pacienteCorreo.contains("@")) {
+            _formState.update { it.copy(error = "Debe ingresar un correo electrónico de paciente válido") }
+            return false
+        }
         if (s.pacienteNombre.isBlank()) {
             _formState.update { it.copy(error = "El nombre del paciente es obligatorio") }
             return false
@@ -69,46 +134,41 @@ class AtencionesViewModel(application: Application) : AndroidViewModel(applicati
             _formState.update { it.copy(error = "El motivo de la atención es obligatorio") }
             return false
         }
-        if (s.pacienteRut.isBlank()) {
-            _formState.update { it.copy(error = "El RUT del paciente es obligatorio") }
-            return false
-        }
 
-        val nuevaAtencion = Atencion(
-            id = (_atenciones.value.maxOfOrNull { it.id } ?: 0) + 1,
-            pacienteId = 4,
-            pacienteNombre = s.pacienteNombre.trim(),
-            fecha = s.fecha.trim(),
-            sucursal = s.sucursal.trim(),
-            profesional = s.profesional.trim(),
-            motivo = s.motivo.trim(),
-            estado = "Programada"
-        )
+        val correoClean = s.pacienteCorreo.trim().lowercase()
 
         viewModelScope.launch {
-            val paciente = repository.obtenerPacientePorRut(s.pacienteRut)
-            if (paciente == null) {
-                _formState.update { it.copy(error = "No existe un paciente registrado con ese RUT") }
-                return@launch
-            }
+            val paciente = repository.obtenerPacientePorCorreo(correoClean)
+                ?: repository.obtenerPacientePorRut(s.pacienteRut.trim())
 
-            val creada = nuevaAtencion.copy(
-                pacienteId = paciente.id.toInt(),
-                pacienteNombre = "${paciente.nombre} ${paciente.apellidos}".trim()
+            val pId = paciente?.id?.toInt() ?: (System.currentTimeMillis() % 100000).toInt()
+            val rutFinal = s.pacienteRut.ifBlank { paciente?.rut ?: "18.432.109-K" }
+
+            val nuevaAtencion = Atencion(
+                id = (_atenciones.value.maxOfOrNull { it.id } ?: 0) + 1,
+                pacienteId = pId,
+                pacienteNombre = s.pacienteNombre.trim(),
+                pacienteCorreo = correoClean,
+                fecha = s.fecha.trim(),
+                sucursal = s.sucursal.trim(),
+                profesional = s.profesional.trim(),
+                motivo = s.motivo.trim(),
+                estado = "Programada"
             )
 
             repository.insertarAtencion(AtencionEntity(
-                id = creada.id.toLong(),
-                pacienteId = creada.pacienteId.toLong(),
-                pacienteNombre = creada.pacienteNombre,
-                medicoNombre = creada.profesional,
-                sucursal = creada.sucursal,
-                fecha = creada.fecha,
-                motivo = creada.motivo,
-                estado = creada.estado
+                id = nuevaAtencion.id.toLong(),
+                pacienteId = nuevaAtencion.pacienteId.toLong(),
+                pacienteNombre = nuevaAtencion.pacienteNombre,
+                pacienteCorreo = correoClean,
+                medicoNombre = nuevaAtencion.profesional,
+                sucursal = nuevaAtencion.sucursal,
+                fecha = nuevaAtencion.fecha,
+                motivo = nuevaAtencion.motivo,
+                estado = nuevaAtencion.estado
             ))
 
-            _atenciones.update { listOf(creada) + it }
+            _atenciones.update { listOf(nuevaAtencion) + it }
             resetForm()
         }
 

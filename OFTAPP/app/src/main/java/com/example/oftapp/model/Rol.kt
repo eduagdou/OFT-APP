@@ -18,27 +18,26 @@ enum class Rol(
     ),
     MEDICO_OFTALMOLOGO(
         titulo = "Médico Oftalmólogo",
-        descripcion = "Revisa exámenes, consulta el historial clínico y registra observaciones de seguimiento."
+        descripcion = "Revisa exámenes, consulta el historial clínico, crea consultas/citas médicas y registra observaciones de seguimiento."
     ),
     PACIENTE(
         titulo = "Paciente",
-        descripcion = "Consulta sus resultados y su historial disponible en lenguaje claro (Solo lectura)."
+        descripcion = "Consulta sus resultados, su historial disponible en lenguaje claro y puede adjuntar documentos clínicos."
     );
 
     fun puedeCrearAtencion(): Boolean =
-        this == ADMINISTRADOR || this == PERSONAL_ADMINISTRATIVO
+        this == ADMINISTRADOR || this == PERSONAL_ADMINISTRATIVO || this == MEDICO_OFTALMOLOGO
 
     fun puedeCrearExamen(): Boolean =
-        this == ADMINISTRADOR || this == TECNOLOGO_MEDICO
+        this == ADMINISTRADOR || this == TECNOLOGO_MEDICO || this == MEDICO_OFTALMOLOGO
 
-    fun puedeAdjuntarDocumentos(): Boolean =
-        this == ADMINISTRADOR || this == TECNOLOGO_MEDICO
+    fun puedeAdjuntarDocumentos(): Boolean = true
 
     fun puedeEditarObservacionMedica(): Boolean =
         this == ADMINISTRADOR || this == MEDICO_OFTALMOLOGO
 
     fun puedeActualizarEstadoEntrega(): Boolean =
-        this == ADMINISTRADOR || this == PERSONAL_ADMINISTRATIVO
+        this == ADMINISTRADOR || this == PERSONAL_ADMINISTRATIVO || this == MEDICO_OFTALMOLOGO
 
     fun esSoloLectura(): Boolean =
         this == PACIENTE

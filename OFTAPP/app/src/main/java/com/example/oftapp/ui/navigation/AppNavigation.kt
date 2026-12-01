@@ -278,6 +278,7 @@ fun OftAppNavigation(examenIdInicial: Int = -1) {
                         4 -> PerfilScreen(
                             usuario = usuarioActual,
                             listaPacientes = examenesVm.listaPacientes,
+                            examenesViewModel = examenesVm,
                             onActualizarNombre = { nuevoNombre ->
                                 loginVm.actualizarNombre(nuevoNombre)
                             },

@@ -5,6 +5,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,9 +36,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Accessibility
 import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ExpandLess
@@ -72,6 +76,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,10 +105,14 @@ import com.example.oftapp.data.local.AccessibilitySettings
 import com.example.oftapp.model.Paciente
 import com.example.oftapp.model.Rol
 import com.example.oftapp.model.Usuario
+import com.example.oftapp.ui.components.PdfViewerDialog
 import com.example.oftapp.ui.theme.VerdeContenedor
 import com.example.oftapp.ui.theme.VerdeSecundario
 import com.example.oftapp.util.TextToSpeechHelper
+import com.example.oftapp.viewmodel.ExamenesViewModel
 import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
 
 @Composable
 fun rememberBitmapFromUri(uriString: String?): ImageBitmap? {
@@ -133,6 +142,7 @@ fun rememberBitmapFromUri(uriString: String?): ImageBitmap? {
 fun PerfilScreen(
     usuario: Usuario,
     listaPacientes: List<Paciente>,
+    examenesViewModel: ExamenesViewModel? = null,
     onActualizarNombre: (String) -> Unit = {},
     onActualizarFoto: (String?) -> Unit = {},
     onCambiarClave: (claveActual: String, nuevaClave: String) -> String? = { _, _ -> null },
@@ -146,13 +156,17 @@ fun PerfilScreen(
     val accessibilitySettings by accessibilityRepo.accessibilitySettingsFlow.collectAsState(initial = AccessibilitySettings())
 
     val ttsHelper = remember { TextToSpeechHelper(context) }
-    androidx.compose.runtime.LaunchedEffect(accessibilitySettings.lecturaVozAutomatica) {
+    LaunchedEffect(accessibilitySettings.lecturaVozAutomatica) {
         ttsHelper.ttsHabilitado = accessibilitySettings.lecturaVozAutomatica
     }
     DisposableEffect(Unit) {
         onDispose {
             ttsHelper.shutdown()
         }
+    }
+
+    LaunchedEffect(usuario.id) {
+        examenesViewModel?.cargarDocumentosPaciente(usuario.id.toLong())
     }
 
     // Estado para edición de nombre
@@ -447,7 +461,7 @@ fun PerfilScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            // Tarjeta de Accesibilidad Visual, Modo Oscuro, Botones Grandes y TextToSpeech
+            // Tarjeta de Accesibilidad Visual
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -487,7 +501,6 @@ fun PerfilScreen(
 
                     Spacer(Modifier.height(14.dp))
 
-                    // 1. Selector de Modo de Tema (Claro / Oscuro / Sistema)
                     Text(
                         text = "Modo de Tema (Apariencia)",
                         fontWeight = FontWeight.Bold,
@@ -525,7 +538,6 @@ fun PerfilScreen(
 
                     Spacer(Modifier.height(14.dp))
 
-                    // 2. Modo Alto Contraste
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -553,7 +565,6 @@ fun PerfilScreen(
 
                     Spacer(Modifier.height(14.dp))
 
-                    // 3. Tamaño de Botones Grandes (15%, 25%, 35%)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.TouchApp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -601,7 +612,6 @@ fun PerfilScreen(
 
                     Spacer(Modifier.height(14.dp))
 
-                    // 4. Lectura por Voz Automática / TextToSpeech
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -629,7 +639,6 @@ fun PerfilScreen(
 
                     Spacer(Modifier.height(10.dp))
 
-                    // Botón de prueba de TextToSpeech
                     OutlinedButton(
                         onClick = {
                             val modo = when (accessibilitySettings.modoTema) { "CLARO" -> "Modo Claro"; "OSCURO" -> "Modo Oscuro"; else -> "Modo Sistema" }
@@ -827,7 +836,7 @@ fun PerfilScreen(
                                         mensajeErrorClave = resError
                                         ttsHelper.hablar("Error: $resError")
                                     } else {
-                                        mensajeExitoClave = "Solicitud enviada. Completa el restablecimiento oficial de InsForge para cambiar tu contraseña."
+                                        mensajeExitoClave = "Solicitud enviada. Completa el restablecimiento oficial de InsForge para cambiar tu clave."
                                         ttsHelper.hablar("Solicitud enviada. Completa el restablecimiento oficial de InsForge")
                                         claveActual = ""
                                         nuevaClave = ""
@@ -841,7 +850,7 @@ fun PerfilScreen(
                                 .fillMaxWidth()
                                 .height(48.dp)
                         ) {
-                            Text("Guardar Nueva Contraseña", fontWeight = FontWeight.Bold)
+                            Text("Solicitar Restablecimiento de Contraseña", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1031,13 +1040,13 @@ fun PerfilScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "• Registrar atención médica: ${if (usuario.rol.puedeCrearAtencion()) "Sí" else "No"}",
+                            text = "• Registrar atención médica / citas: ${if (usuario.rol.puedeCrearAtencion()) "Sí" else "No"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = if (usuario.rol.puedeCrearAtencion()) VerdeSecundario else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "• Crear exámenes simulados: ${if (usuario.rol.puedeCrearExamen()) "Sí" else "No"}",
+                            text = "• Crear exámenes clínicos: ${if (usuario.rol.puedeCrearExamen()) "Sí" else "No"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = if (usuario.rol.puedeCrearExamen()) VerdeSecundario else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold
@@ -1064,9 +1073,193 @@ fun PerfilScreen(
                 }
             }
 
+            Spacer(Modifier.height(16.dp))
+
+            // 5. Tarjeta de Documentos Adjuntos del Paciente (PDFs)
+            val documentosPaciente by examenesViewModel?.documentosPacienteState?.collectAsState(initial = emptyList()) ?: remember { mutableStateOf(emptyList()) }
+
+            var mostrarPdfDialog by remember { mutableStateOf(false) }
+            var tituloPdfDialog by remember { mutableStateOf("Documento Adjunto") }
+
+            val launcherPdfPerfil = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.GetContent()
+            ) { uri: Uri? ->
+                uri?.let { pdfUri ->
+                    try {
+                        var fileName = "Documento_Paciente.pdf"
+                        var fileSize = "1.0 MB"
+
+                        context.contentResolver.query(pdfUri, null, null, null, null)?.use { cursor ->
+                            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (cursor.moveToFirst()) {
+                                if (nameIndex != -1) fileName = cursor.getString(nameIndex)
+                                if (sizeIndex != -1) {
+                                    val bytes = cursor.getLong(sizeIndex)
+                                    fileSize = String.format(java.util.Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0))
+                                }
+                            }
+                        }
+
+                        val file = File(context.filesDir, "pdf_paciente_${System.currentTimeMillis()}_$fileName")
+                        context.contentResolver.openInputStream(pdfUri)?.use { input ->
+                            FileOutputStream(file).use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+
+                        examenesViewModel?.adjuntarDocumentoPerfilPdf(
+                            pacienteId = usuario.id.toLong(),
+                            nombreArchivo = fileName,
+                            tamanio = fileSize,
+                            uriPath = file.toURI().toString()
+                        )
+                        Toast.makeText(context, "¡Documento PDF subido exitosamente a tu ficha!", Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                        Toast.makeText(context, "Error al guardar PDF: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        ttsHelper.hablar("Sección Documentos Adjuntos del Paciente. Hay ${documentosPaciente.size} archivos PDF adjuntados.")
+                    },
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.AttachFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Documentos Adjuntos del Paciente",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Text(
+                        text = "Todos los usuarios pueden adjuntar y consultar documentos en formato PDF para respaldar antecedentes o fichas médicas.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+
+                    // Botón adaptativo visible en todas las escalas con ícono de clip
+                    Button(
+                        onClick = { launcherPdfPerfil.launch("application/pdf") },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "Botón para adjuntar un documento PDF desde el dispositivo" }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AttachFile,
+                                contentDescription = "Ícono de clip para adjuntar PDF",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "📎 Subir Documento PDF",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    if (documentosPaciente.isEmpty()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "No hay documentos PDF adjuntados en este perfil. Presiona '📎 Subir Documento PDF' para agregar un archivo.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            documentosPaciente.forEach { doc ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Description,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = doc.nombre,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "PDF · ${doc.tamanio} · Carga: ${doc.fechaCarga}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+
+                                        OutlinedButton(
+                                            onClick = {
+                                                tituloPdfDialog = doc.nombre
+                                                mostrarPdfDialog = true
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier.height(34.dp)
+                                        ) {
+                                            Text("Ver PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (mostrarPdfDialog) {
+                PdfViewerDialog(
+                    tituloDocumento = tituloPdfDialog,
+                    onDismiss = { mostrarPdfDialog = false }
+                )
+            }
+
             Spacer(Modifier.height(24.dp))
 
-            // 5. Cerrar Sesión
+            // 6. Cerrar Sesión
             OutlinedButton(
                 onClick = onCerrarSesion,
                 shape = RoundedCornerShape(12.dp),

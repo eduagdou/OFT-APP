@@ -4,6 +4,7 @@ data class Atencion(
     val id: Int,
     val pacienteId: Int,
     val pacienteNombre: String,
+    val pacienteCorreo: String? = null,
     val fecha: String,
     val sucursal: String,
     val profesional: String,

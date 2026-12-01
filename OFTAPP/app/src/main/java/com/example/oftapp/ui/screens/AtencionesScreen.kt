@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.Person
@@ -97,8 +98,10 @@ fun AtencionesScreen(
 
     val atencionesBase = if (esPaciente) {
         atenciones.filter {
-            it.pacienteNombre.equals(usuarioActual.nombre, ignoreCase = true) ||
-            it.pacienteNombre.contains("Paciente Demo", ignoreCase = true) && usuarioActual.correo.equals("paciente@oftapp.demo", ignoreCase = true)
+            (it.pacienteCorreo != null && it.pacienteCorreo.equals(usuarioActual.correo, ignoreCase = true)) ||
+            it.pacienteNombre.contains(usuarioActual.nombre, ignoreCase = true) ||
+            usuarioActual.nombre.contains(it.pacienteNombre, ignoreCase = true) ||
+            it.pacienteId == usuarioActual.id
         }
     } else {
         atenciones
@@ -106,6 +109,7 @@ fun AtencionesScreen(
 
     val atencionesFiltradas = atencionesBase.filter { at ->
         at.pacienteNombre.contains(textoBusqueda, ignoreCase = true) ||
+                (at.pacienteCorreo?.contains(textoBusqueda, ignoreCase = true) == true) ||
                 at.sucursal.contains(textoBusqueda, ignoreCase = true) ||
                 at.profesional.contains(textoBusqueda, ignoreCase = true) ||
                 at.fecha.contains(textoBusqueda, ignoreCase = true) ||
@@ -130,7 +134,7 @@ fun AtencionesScreen(
                         .fillMaxWidth()
                         .semantics { contentDescription = "Campo para buscar atenciones médicas por texto" },
                     placeholder = {
-                        Text(if (esPaciente) "Buscar en mis atenciones..." else "Buscar atención por paciente, fecha, sucursal, profesional...")
+                        Text(if (esPaciente) "Buscar en mis atenciones..." else "Buscar atención por correo, paciente, fecha, sucursal...")
                     },
                     leadingIcon = {
                         Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -194,7 +198,7 @@ fun AtencionesScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (esPaciente) "No tienes atenciones registradas asociadas a tu cuenta." else "No se encontraron atenciones médicas registradas.",
+                            text = if (esPaciente) "No tienes atenciones médicas registradas asociadas a tu cuenta." else "No se encontraron atenciones médicas registradas.",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -249,6 +253,13 @@ fun AtencionesScreen(
                                                 color = MaterialTheme.colorScheme.primary,
                                                 fontWeight = FontWeight.SemiBold
                                             )
+                                            if (!atencion.pacienteCorreo.isNullOrBlank()) {
+                                                Text(
+                                                    text = "Email: ${atencion.pacienteCorreo}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
 
                                         val esCompletada = atencion.estado == "Completada"
@@ -324,7 +335,10 @@ fun AtencionesScreen(
             // Botón flotante para registrar atención
             if (puedeRegistrar) {
                 FloatingActionButton(
-                    onClick = { mostrarDialogoRegistro = true },
+                    onClick = {
+                        viewModel.onProfesionalChange(if (formState.profesional.isBlank()) usuarioActual.nombre else formState.profesional)
+                        mostrarDialogoRegistro = true
+                    },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     shape = RoundedCornerShape(16.dp),
@@ -362,23 +376,66 @@ fun AtencionesScreen(
                             .verticalScroll(rememberScrollState())
                     ) {
                         Text(
-                            text = "Registrar Nueva Atención",
+                            text = "Registrar Nueva Atención Médica",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Complete todos los campos obligatorios antes de guardar.",
+                            text = "Asocie el correo del paciente. Si aún no crea su cuenta, la cita quedará vinculada para cuando se registre.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
                         Spacer(Modifier.height(14.dp))
 
+                        // Campo Correo del Paciente con Verificación en Tiempo Real
+                        OutlinedTextField(
+                            value = formState.pacienteCorreo,
+                            onValueChange = viewModel::onPacienteCorreoChange,
+                            label = { Text("Correo Electrónico del Paciente (*)") },
+                            placeholder = { Text("ejemplo: paciente@correo.com") },
+                            leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        formState.estadoCorreoMsg?.let { msg ->
+                            Spacer(Modifier.height(6.dp))
+                            Surface(
+                                color = if (formState.correoExisteCuenta == true) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = msg,
+                                    color = if (formState.correoExisteCuenta == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
                         OutlinedTextField(
                             value = formState.pacienteNombre,
                             onValueChange = viewModel::onPacienteNombreChange,
-                            label = { Text("Paciente Ficticio (*)") },
+                            label = { Text("Nombre Completo del Paciente (*)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(Modifier.height(10.dp))
+
+                        OutlinedTextField(
+                            value = formState.pacienteRut,
+                            onValueChange = viewModel::onPacienteRutChange,
+                            label = { Text("RUT del Paciente") },
+                            placeholder = { Text("ejemplo: 18.432.109-K") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -422,7 +479,7 @@ fun AtencionesScreen(
                         OutlinedTextField(
                             value = formState.profesional,
                             onValueChange = viewModel::onProfesionalChange,
-                            label = { Text("Profesional / Especialista (*)") },
+                            label = { Text("Profesional / Médico a Cargo (*)") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -433,18 +490,7 @@ fun AtencionesScreen(
                         OutlinedTextField(
                             value = formState.motivo,
                             onValueChange = viewModel::onMotivoChange,
-                            label = { Text("Motivo de la Atención (*)") },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Spacer(Modifier.height(10.dp))
-
-                        OutlinedTextField(
-                            value = formState.pacienteRut,
-                            onValueChange = viewModel::onPacienteRutChange,
-                            label = { Text("RUT del Paciente (*)") },
-                            singleLine = true,
+                            label = { Text("Motivo de la Consulta / Diagnóstico (*)") },
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -497,7 +543,7 @@ fun AtencionesScreen(
                                     .weight(1f)
                                     .height(48.dp)
                             ) {
-                                Text("Guardar", fontWeight = FontWeight.Bold)
+                                Text("Guardar Cita", fontWeight = FontWeight.Bold)
                             }
                         }
                     }

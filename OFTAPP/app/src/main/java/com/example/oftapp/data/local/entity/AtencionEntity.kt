@@ -9,6 +9,7 @@ data class AtencionEntity(
     val id: Long = 0,
     val pacienteId: Long = 1,
     val pacienteNombre: String,
+    val pacienteCorreo: String? = null,
     val medicoId: Long? = null,
     val medicoNombre: String? = null,
     val sucursalId: Long? = null,

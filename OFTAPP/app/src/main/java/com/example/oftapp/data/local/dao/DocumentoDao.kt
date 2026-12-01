@@ -12,6 +12,9 @@ interface DocumentoDao {
     @Query("SELECT * FROM documentos_examen WHERE examenId = :examenId ORDER BY id DESC")
     fun obtenerPorExamenId(examenId: Long): Flow<List<DocumentoEntity>>
 
+    @Query("SELECT * FROM documentos_examen WHERE pacienteId = :pacienteId ORDER BY id DESC")
+    fun obtenerPorPacienteId(pacienteId: Long): Flow<List<DocumentoEntity>>
+
     @Query("SELECT * FROM documentos_examen ORDER BY id DESC")
     fun obtenerTodos(): Flow<List<DocumentoEntity>>
 

@@ -20,6 +20,9 @@ import kotlinx.coroutines.launch
 data class FormExamenState(
     val pacienteNombre: String = "",
     val pacienteRut: String = "",
+    val pacienteCorreo: String = "",
+    val estadoCorreoMsg: String? = null,
+    val correoExisteCuenta: Boolean? = null,
     val tipoExamen: String = "Agudeza visual",
     val ojoEvaluado: String = "Ambos Ojos (OU)",
     val fecha: String = "",
@@ -40,47 +43,11 @@ data class SyncUiState(
 class ExamenesViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getDatabase(application)
-    private val repository = AppRepository(db.pacienteDao(), db.usuarioDao(), db.examenDao())
+    private val repository = AppRepository(db.pacienteDao(), db.usuarioDao(), db.examenDao(), db.documentoDao(), db.atencionDao())
 
-    private val defaultPacientes = emptyList<Paciente>()
     private val _listaPacientesState = MutableStateFlow<List<Paciente>>(emptyList())
     val listaPacientes: List<Paciente> get() = _listaPacientesState.value
     val pacienteActual: Paciente? get() = _listaPacientesState.value.firstOrNull()
-
-    private val defaultExamenes = listOf(
-        Examen(
-            id = 1, pacienteId = 1, pacienteNombre = "Camila Rojas", atencionId = 4,
-            tipoExamen = "Agudeza visual", ojoEvaluado = "Ambos Ojos (OU)", fecha = "02/09/2026",
-            sucursal = "Sucursal Providencia", profesional = "TM. Andrea Morales", estado = "Realizado",
-            estadoEntrega = "Disponible en portal", descripcion = "Mide la nitidez de la visión a distintas distancias con cartilla Snellen.",
-            resultado = Resultado(1, "OD: 20/25 · OI: 20/20 · Visión binocular conservada", "Ligera miopía en ojo derecho. Se sugiere control anual con corrección óptica.", "Dr. Ricardo Sepúlveda", "02/09/2026"),
-            documentos = listOf(
-                DocumentoSimulado(101, "Informe_AgudezaVisual_CRojas.pdf", "PDF", "1.4 MB", "02/09/2026", "REPORTE CLÍNICO SIMULADO\nExamen: Agudeza Visual\nPaciente: Camila Rojas\nSnellen OD: 20/25, OI: 20/20")
-            )
-        ),
-        Examen(
-            id = 2, pacienteId = 1, pacienteNombre = "Camila Rojas", atencionId = 4,
-            tipoExamen = "Presión intraocular", ojoEvaluado = "Ambos Ojos (OU)", fecha = "02/09/2026",
-            sucursal = "Sucursal Providencia", profesional = "TM. Andrea Morales", estado = "Realizado",
-            estadoEntrega = "Entregado en sucursal", descripcion = "Tonometría de aplanación para medir la presión dentro del globo ocular.",
-            resultado = Resultado(2, "OD: 14 mmHg · OI: 15 mmHg", "Presión intraocular dentro de rangos normales (10-21 mmHg). Sin signos de hipertensión ocular.", "Dr. Ricardo Sepúlveda", "02/09/2026"),
-            documentos = emptyList()
-        ),
-        Examen(
-            id = 3, pacienteId = 1, pacienteNombre = "Camila Rojas", atencionId = 1,
-            tipoExamen = "Fondo de ojo", ojoEvaluado = "Ambos Ojos (OU)", fecha = "20/10/2026",
-            sucursal = "Sucursal Providencia", profesional = "Dr. Ricardo Sepúlveda", estado = "Pendiente",
-            estadoEntrega = "Pendiente de firma", descripcion = "Evaluación detallada de la retina, mácula y nervio óptico bajo dilatación pupilar.",
-            resultado = null, documentos = emptyList()
-        ),
-        Examen(
-            id = 4, pacienteId = 2, pacienteNombre = "Jorge Valenzuela", atencionId = 2,
-            tipoExamen = "Campo visual", ojoEvaluado = "Ojo Izquierdo (OI)", fecha = "05/11/2026",
-            sucursal = "Sucursal Central", profesional = "TM. Andrea Morales", estado = "Pendiente",
-            estadoEntrega = "Pendiente de firma", descripcion = "Campimetría computarizada para evaluar visión periférica y descartar glaucoma.",
-            resultado = null, documentos = emptyList()
-        )
-    )
 
     private val _examenes = MutableStateFlow<List<Examen>>(emptyList())
     val examenes: StateFlow<List<Examen>> = _examenes.asStateFlow()
@@ -91,12 +58,13 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
     private val _syncState = MutableStateFlow(SyncUiState())
     val syncState: StateFlow<SyncUiState> = _syncState.asStateFlow()
 
+    private val _documentosPacienteState = MutableStateFlow<List<DocumentoSimulado>>(emptyList())
+    val documentosPacienteState: StateFlow<List<DocumentoSimulado>> = _documentosPacienteState.asStateFlow()
+
     init {
         viewModelScope.launch {
             repository.obtenerPacientes().collect { entities ->
-                if (entities.isEmpty()) {
-                    _listaPacientesState.value = emptyList()
-                } else {
+                if (entities.isNotEmpty()) {
                     _listaPacientesState.value = entities.map { p ->
                         Paciente(
                             id = p.id.toInt(),
@@ -113,68 +81,125 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
 
         viewModelScope.launch {
             repository.obtenerExamenes().collect { entities ->
-                if (entities.isEmpty()) {
-                    _examenes.value = emptyList()
-                } else {
-                    _examenes.value = entities.map { entity ->
-                        val resultado = if (!entity.comentarios.isNullOrBlank()) {
-                            Resultado(
-                                id = entity.id.toInt() * 10,
-                                resumen = entity.tipoExamen,
-                                observacion = entity.comentarios,
-                                registradoPor = entity.medicoNombre ?: "Profesional a cargo",
-                                fechaObservacion = entity.fechaResolucion ?: entity.fechaExamen
-                            )
-                        } else null
-
-                        Examen(
-                            id = entity.id.toInt(),
-                            pacienteId = entity.pacienteId.toInt(),
-                            pacienteNombre = entity.pacienteNombre,
-                            atencionId = 1,
-                            tipoExamen = entity.tipoExamen,
-                            ojoEvaluado = entity.ojoEvaluado,
-                            fecha = entity.fechaExamen,
-                            sucursal = entity.sucursal,
-                            profesional = entity.medicoNombre ?: "Por asignar",
-                            estado = entity.estado,
-                            estadoEntrega = if (entity.estado == "Realizado") "Disponible en portal" else "Pendiente de firma",
-                            descripcion = entity.comentarios ?: "Examen clínico registrado",
-                            resultado = resultado,
-                            documentos = emptyList()
+                _examenes.value = entities.map { entity ->
+                    val resultado = if (!entity.comentarios.isNullOrBlank()) {
+                        Resultado(
+                            id = entity.id.toInt() * 10,
+                            resumen = entity.tipoExamen,
+                            observacion = entity.comentarios,
+                            registradoPor = entity.medicoNombre ?: "Profesional a cargo",
+                            fechaObservacion = entity.fechaResolucion ?: entity.fechaExamen
                         )
-                    }
+                    } else null
+
+                    Examen(
+                        id = entity.id.toInt(),
+                        pacienteId = entity.pacienteId.toInt(),
+                        pacienteNombre = entity.pacienteNombre,
+                        atencionId = 1,
+                        tipoExamen = entity.tipoExamen,
+                        ojoEvaluado = entity.ojoEvaluado,
+                        fecha = entity.fechaExamen,
+                        sucursal = entity.sucursal,
+                        profesional = entity.medicoNombre ?: "Por asignar",
+                        estado = entity.estado,
+                        estadoEntrega = if (entity.estado == "Realizado") "Disponible en portal" else "Pendiente de firma",
+                        descripcion = entity.comentarios ?: "Examen clínico registrado",
+                        resultado = resultado,
+                        documentos = emptyList()
+                    )
                 }
             }
         }
     }
 
-    private suspend fun poblarPacientesDefault() {
-        val list = listOf(
-            PacienteEntity(1, "18.432.109-K", "Camila", "Rojas", 34, "Fonasa", "+56 9 8765 4321", "paciente001@pacientes.com", "1234"),
-            PacienteEntity(2, "12.876.543-2", "Jorge", "Valenzuela", 52, "Isapre", "+56 9 7654 3210", "jorge.valenzuela@pacientes.com", "1234"),
-            PacienteEntity(3, "9.876.543-1", "María Teresa", "Soto", 68, "Fonasa", "+56 9 6543 2109", "mteresa.soto@pacientes.com", "1234")
-        )
-        repository.insertarPaciente(list[0])
-        repository.insertarPaciente(list[1])
-        repository.insertarPaciente(list[2])
+    fun cargarDocumentosPaciente(pacienteId: Long) {
+        viewModelScope.launch {
+            repository.obtenerDocumentosPorPacienteId(pacienteId)?.collect { entities ->
+                _documentosPacienteState.value = entities.map { e ->
+                    DocumentoSimulado(
+                        id = e.id.toInt(),
+                        nombre = e.nombreArchivo,
+                        tipo = e.tipoArchivo,
+                        tamanio = e.tamanio,
+                        fechaCarga = e.fechaCarga,
+                        contenidoSimulado = e.contenidoSimulado ?: "Documento clínico adjunto",
+                        uriPath = e.uriPath
+                    )
+                }
+            }
+        }
     }
 
-    private suspend fun poblarExamenesDefault() {
-        val list = listOf(
-            ExamenEntity(1, 1, "Camila Rojas", 3, "TM. Andrea Morales", "Agudeza visual", "Ambos Ojos (OU)", "02/09/2026", "02/09/2026", "Realizado", "OD: 20/25 · OI: 20/20", "Sucursal Providencia"),
-            ExamenEntity(2, 1, "Camila Rojas", 3, "TM. Andrea Morales", "Presión intraocular", "Ambos Ojos (OU)", "02/09/2026", "02/09/2026", "Realizado", "OD: 14 mmHg · OI: 15 mmHg", "Sucursal Providencia"),
-            ExamenEntity(3, 1, "Camila Rojas", 2, "Dr. Ricardo Sepúlveda", "Fondo de ojo", "Ambos Ojos (OU)", "20/10/2026", null, "Pendiente", "Evaluación de retina requerida", "Sucursal Providencia"),
-            ExamenEntity(4, 2, "Jorge Valenzuela", 3, "TM. Andrea Morales", "Campo visual", "Ojo Izquierdo (OI)", "05/11/2026", null, "Pendiente", "Campimetría computarizada", "Sucursal Central")
+    fun adjuntarDocumentoPerfilPdf(pacienteId: Long, nombreArchivo: String, tamanio: String, uriPath: String) {
+        val nuevoDocId = (System.currentTimeMillis() % 100000).toInt()
+        val nuevoDoc = DocumentoSimulado(
+            id = nuevoDocId,
+            nombre = nombreArchivo,
+            tipo = "PDF",
+            tamanio = tamanio,
+            fechaCarga = "Hoy",
+            contenidoSimulado = "Documento PDF del paciente adjuntado en perfil",
+            uriPath = uriPath
         )
-        repository.insertarExamen(list[0])
-        repository.insertarExamen(list[1])
-        repository.insertarExamen(list[2])
-        repository.insertarExamen(list[3])
+        _documentosPacienteState.update { listOf(nuevoDoc) + it }
+
+        viewModelScope.launch {
+            val entidadDoc = com.example.oftapp.data.local.entity.DocumentoEntity(
+                pacienteId = pacienteId,
+                nombreArchivo = nombreArchivo,
+                tipoArchivo = "PDF",
+                tamanio = tamanio,
+                fechaCarga = "Hoy",
+                contenidoSimulado = "Documento PDF de perfil guardado en base de datos",
+                uriPath = uriPath
+            )
+            repository.insertarDocumento(entidadDoc)
+        }
     }
 
     fun onPacienteNombreChange(valStr: String) = _formExamenState.update { it.copy(pacienteNombre = valStr, error = null) }
     fun onPacienteRutChange(valStr: String) = _formExamenState.update { it.copy(pacienteRut = valStr, error = null) }
+
+    fun onPacienteCorreoChange(valStr: String) {
+        val correoClean = valStr.trim().lowercase()
+        _formExamenState.update { it.copy(pacienteCorreo = valStr, error = null) }
+
+        if (correoClean.length < 5 || !correoClean.contains("@")) {
+            _formExamenState.update { it.copy(estadoCorreoMsg = null, correoExisteCuenta = null) }
+            return
+        }
+
+        viewModelScope.launch {
+            val paciente = repository.obtenerPacientePorCorreo(correoClean)
+            val usuario = repository.obtenerUsuarioPorCorreo(correoClean)
+
+            if (paciente != null || usuario != null) {
+                val nombre = paciente?.let { "${it.nombre} ${it.apellidos}".trim() }
+                    ?: usuario?.let { "${it.nombre} ${it.apellidos}".trim() }
+                    ?: "Paciente Registrado"
+                val rut = paciente?.rut ?: usuario?.rut ?: ""
+                val sucursal = usuario?.sucursal ?: "Sucursal Providencia"
+
+                _formExamenState.update {
+                    it.copy(
+                        estadoCorreoMsg = "✓ Cuenta registrada encontrada: $nombre (Datos autocompletados)",
+                        correoExisteCuenta = true,
+                        pacienteNombre = nombre,
+                        pacienteRut = if (rut.isNotBlank()) rut else it.pacienteRut,
+                        sucursal = if (sucursal.isNotBlank()) sucursal else it.sucursal
+                    )
+                }
+            } else {
+                _formExamenState.update {
+                    it.copy(
+                        estadoCorreoMsg = "⚠️ Este correo no pertenece a una cuenta registrada aún. Puedes continuar sin autocompletado e ingresar los datos manualmente.",
+                        correoExisteCuenta = false
+                    )
+                }
+            }
+        }
+    }
     fun onTipoExamenChange(valStr: String) = _formExamenState.update { it.copy(tipoExamen = valStr, error = null) }
     fun onOjoEvaluadoChange(valStr: String) = _formExamenState.update { it.copy(ojoEvaluado = valStr, error = null) }
     fun onFechaChange(valStr: String) = _formExamenState.update { it.copy(fecha = valStr, error = null) }
@@ -289,6 +314,19 @@ class ExamenesViewModel(application: Application) : AndroidViewModel(application
                     ex.copy(documentos = ex.documentos + nuevoDoc)
                 } else ex
             }
+        }
+
+        viewModelScope.launch {
+            val entidadDoc = com.example.oftapp.data.local.entity.DocumentoEntity(
+                examenId = examenId.toLong(),
+                nombreArchivo = nombreArchivo,
+                tipoArchivo = "PDF",
+                tamanio = tamanio,
+                fechaCarga = "Hoy",
+                contenidoSimulado = "Documento PDF real adjuntado a examen $examenId",
+                uriPath = uriPath
+            )
+            repository.insertarDocumento(entidadDoc)
         }
     }
 

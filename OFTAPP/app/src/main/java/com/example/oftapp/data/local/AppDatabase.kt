@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 
 @Database(
     entities = [PacienteEntity::class, UsuarioEntity::class, ExamenEntity::class, DocumentoEntity::class, AtencionEntity::class],
-    version = 4,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
